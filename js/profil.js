@@ -106,7 +106,7 @@ function kirpOnizlemeCiz(tuval, img, d) {
   ctx.fillStyle = zemin; ctx.fillRect(0, 0, KIRP_KUTU, KIRP_KUTU);
   ctx.drawImage(img, dx, dy, img.naturalWidth * d.toplamOlcek, img.naturalHeight * d.toplamOlcek);
   ctx.beginPath(); ctx.rect(0, 0, KIRP_KUTU, KIRP_KUTU); ctx.arc(c, c, r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.58)'; ctx.fill('evenodd');
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'; ctx.fill('evenodd');
   ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
   ctx.strokeStyle = vurgu; ctx.lineWidth = 2; ctx.stroke();
 }

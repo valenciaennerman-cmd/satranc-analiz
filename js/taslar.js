@@ -16,3 +16,28 @@ export function taslarDefs() {
 }
 export const tasCiz = (tema, tas, renk, kenar) => `<use href="#t-${tema}-${renk}${tas}${kenar && renk === 'b' && tas === 'k' ? '-kenar' : ''}"/>`;
 export const tasSvg = (tema, tas, renk, { etiket, kenar } = {}) => `<svg viewBox="0 0 100 100" ${etiket ? `role="img" aria-label="${etiket}"` : 'aria-hidden="true"'}>${tasCiz(tema, tas, renk, kenar)}</svg>`;
+
+/* ---- alınan taşlar ve malzeme farkı (saf, Node'da sınanabilir) ---- */
+const BASLANGIC = { q: 1, r: 2, b: 2, n: 2, p: 8 };
+const PUAN = { q: 9, r: 5, b: 3, n: 3, p: 1 };
+export const TAS_SIRA = ['q', 'r', 'b', 'n', 'p']; // Vezir, Kale, Fil, At, Piyon
+// Bir tarafın başlangıç fazlası taşı = piyon terfileri (şah hariç).
+const terfiSay = s => Math.max(0, s.q - 1) + Math.max(0, s.r - 2) + Math.max(0, s.b - 2) + Math.max(0, s.n - 2);
+// FEN'den her iki tarafın aldığı taşları (terfi korumalı) ve tahtadaki malzeme farkını hesaplar.
+// fark > 0 ise Beyaz önde; yalnız önde olanın dizisine +puan yazılır.
+export function alinanTaslarVeFark(fen) {
+  const say = { w: { q: 0, r: 0, b: 0, n: 0, p: 0 }, b: { q: 0, r: 0, b: 0, n: 0, p: 0 } };
+  for (const c of String(fen).split(' ')[0]) {
+    const t = c.toLowerCase();
+    if (t === 'k' || !PUAN[t]) continue;
+    say[c === t ? 'b' : 'w'][t]++;
+  }
+  // rakibin eksik taşları = bu tarafın aldıkları; piyonlarda terfiler düşülür, negatif çıkmaz.
+  const alinan = rakip => {
+    const rt = terfiSay(rakip), o = {};
+    for (const t of TAS_SIRA) o[t] = t === 'p' ? Math.max(0, 8 - rakip.p - rt) : Math.max(0, BASLANGIC[t] - rakip[t]);
+    return o;
+  };
+  const puan = s => TAS_SIRA.reduce((top, t) => top + s[t] * PUAN[t], 0);
+  return { w: alinan(say.b), b: alinan(say.w), fark: puan(say.w) - puan(say.b) };
+}
