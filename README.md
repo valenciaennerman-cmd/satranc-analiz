@@ -13,6 +13,7 @@ Chess.com ve Lichess maçlarını **bulut Stockfish motorlarıyla** tarayıcıda
 - **Canlı maç saati ve koçluk** (`js/saat.js`): PGN `%clk` + `TimeControl` ayrıştırma, oyuncu çubuğunda kalan süre (<10 sn kırmızı/ondalıklı), artırmalı harcanan süre; "acele hata" (yeterli süre varken mermi <1.2 sn / diğer <2.8 sn) ve "zaman sıkışması" (<10 sn) Türkçe notları.
 - **Rakibin tehdidi oku** (`js/tahta.js`): hatalı hamle (`?!`/`?`/`??`) üzerinde, rakibin cezalandıran ilk hamlesini kırmızı kesikli okla gösterir; "Tehdidi Göster" anahtarıyla aç/kapa, serbest analiz ve bulmacada gizli.
 - **PGN yükleme ve paylaşım**: giriş ekranında PGN yapıştırıp doğrudan analiz; `#lichess=<id>` / `#pgn=<Base64URL>` linkleriyle maç açma; "Maç Linkini Kopyala" ve "PGN Kopyala".
+- **Analiz & Keşfet Tahtası** (`js/kesfet.js`, `#kesfet`): kendinle oyna (tıkla-oyna/sürükle), hamle anında 0 ms yerel kitap rozeti + açılış adı, kitap dışında bulut motorla anlık sınıf (`!!`/`!`/`★`/`?!`/`?`/`??`) ve Türkçe koçluk; MultiPV=3 canlı varyasyonlar (Türkçe SAN, ok önizleme, tıkla-oyna); Lichess Açılış Gezgini (Ustalar/Lichess, kazanma çubukları, usta maçları, 250 ms debounce + FEN önbellek + çevrimdışı kitap fallback'i); FEN Kur, PGN Kopyala, "Gözden Geçir" ile tam maç raporuna aktarım.
 - **"Neden hata?" devam oynatıcısı** (`js/izle.js`): hatalı hamleden sonraki konumun ceza varyasyonunu 800 ms aralıkla tahtada oynatır; "Ana Maça Dön" ile geri dönülür. Tahtaya dokununca önizleme durur, kontrol kullanıcıya geçer.
 - **Üç evreli karne**: Açılış / Oyun Ortası / Oyun Sonu doğruluk yüzdesi, harf notu ve Türkçe teşhis. Oyun sonu eşiği: piyon dışı (vezir hariç) malzeme ≤28 veya vezirler yokken ≤32 (en az 4 ply). Oyun sonuna ulaşılmadan biten maçta bağlamsal boş-evre nedeni (mat / diğer).
 - **PNG özet kartı** (`js/ozet-karti.js`): harici kütüphanesiz yerel `<canvas>` (1200×675 @2x), avatar + ELO + karne + kazanma olasılığı eğrisi; PNG indir / panoya kopyala.
@@ -20,7 +21,7 @@ Chess.com ve Lichess maçlarını **bulut Stockfish motorlarıyla** tarayıcıda
 ## Klasörler
 
 - `uygulama/`: yayınlanan klasör. Derleme adımı yok; herhangi bir statik sunucu yeter.
-- `testler/`: `node --test` (siniflar, performans, profil, izle, serbest, saat, bulmaca).
+- `testler/`: `node --test` (siniflar, performans, profil, izle, serbest, saat, bulmaca, materyal, kesfet).
 - `araclar/acilis-yap.mjs`: açılış kitabını lichess-org/chess-openings tablosundan üretir.
 - `araclar/taslar-yap.mjs`: taş takımlarını ve simgeyi tasarım sayfalarından üretir.
 - `araclar/tek-dosya.mjs`: yazı tipleri ve kodu tek HTML dosyasına toplar (bulut motoru, WASM gömmez).
@@ -31,4 +32,4 @@ Yerelde denemek için: `npx serve uygulama`
 
 ## Lisanslar
 
-Metinler `uygulama/lisans/` içindedir. Kurallar: chess.js, BSD-2. Yazı tipleri OFL, açılış adları CC0. Taşlar ve ikonlar özgündür. Analiz; Lichess tablebase/cloud-eval, chess-api.com ve stockfish.online bulut servisleriyle yapılır. Chess.com ve Lichess ile bağlantılı değildir.
+Metinler `uygulama/lisans/` içindedir. Kurallar: chess.js, BSD-2. Yazı tipleri OFL, açılış adları CC0. Taşlar ve ikonlar özgündür. Analiz; Lichess tablebase/cloud-eval, chess-api.com ve stockfish.online bulut servisleriyle, açılış istatistikleri explorer.lichess.ovh ile yapılır. Chess.com ve Lichess ile bağlantılı değildir.

@@ -22,6 +22,7 @@
       <div class="satir"><input id="ad" type="text" placeholder="Sitedeki adın" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="120" enterkeyhint="search" aria-describedby="aduyari"><button type="button" class="ana" id="getir">Maçları getir</button></div>
       <p id="aduyari" role="alert"></p>
       <button type="button" class="cizgili pgn-dugme" id="pgn-dugme"><span data-ikon="rapor"></span>PGN Yükle</button>
+      <button type="button" class="ana kesfet-giris" data-git="kesfet"><span data-ikon="cevir"></span>Analiz Tahtası (Keşfet)</button>
     </div>
   </div>
   <div class="icerik">
@@ -74,9 +75,35 @@
     <section class="hak"><h2>Hakkında</h2><p>Analiz bulut motorlarıyla yapılır: konumlar (FEN) Lichess tablebase/cloud-eval ve chess-api.com ile stockfish.online topluluk Stockfish API'lerine gönderilir; cihazına motor indirilmez. Kurallar: chess.js, BSD-2. Açılış adları: lichess-org/chess-openings, CC0. Chess.com ve Lichess ile bağlantılı değildir.</p></section>
   </div>
 </main>
+<main id="kesfet" class="ekran" hidden>
+  <header class="ust"><button type="button" class="ib" data-git="maclar" aria-label="Maçlara dön"><span data-ikon="geri"></span><span class="genis">Maçlar</span></button><h1>Analiz Tahtası</h1><span class="durumyazi">Keşfet</span></header>
+  <section class="kesfet-govde">
+    <div class="kesfet-sol">
+      <div class="kesfet-oyuncu" id="kesfet-ust-bar"></div>
+      <div class="tahtasatir"><div id="kesfet-deger" role="img"><b></b><span></span></div><div id="kesfet-tahta"></div></div>
+      <div class="kesfet-oyuncu" id="kesfet-alt-bar"></div>
+      <nav class="kesfet-tuslar" aria-label="Keşfet gezinme"><button type="button" data-kis="ilk" aria-label="Başa dön"><span data-ikon="ilk"></span></button><button type="button" data-kis="geri" aria-label="Geri al"><span data-ikon="onceki"></span></button><button type="button" data-kis="ileri" class="ana" aria-label="İleri"><span data-ikon="sonraki"></span></button><button type="button" data-kis="son" aria-label="Sona git"><span data-ikon="son"></span></button><button type="button" data-kis="cevir" aria-label="Tahtayı çevir"><span data-ikon="cevir"></span></button><button type="button" data-kis="yeni" aria-label="Yeni tahta">Yeni</button></nav>
+    </div>
+    <section class="kesfet-sag">
+      <div class="kesfet-sekmeler" id="kesfet-sekmeler" role="tablist"><button type="button" data-sekme="analiz" role="tab" aria-selected="true">Analiz + Keşfet</button><button type="button" data-sekme="hamleler" role="tab" aria-selected="false">Hamleler</button></div>
+      <div class="kesfet-panel" id="kesfet-panel-analiz" role="tabpanel">
+        <div class="kesfet-motor-bas" id="kesfet-motor-bas"></div>
+        <div id="kesfet-pv" class="kesfet-pv"></div>
+        <div id="kesfet-sinif" class="kesfet-sinif" aria-live="polite"></div>
+        <div class="kesfet-explorer-bas"><b>Keşfet</b><button type="button" id="kesfet-kaynak" class="anahtar acik" aria-pressed="true">Ustalar</button></div>
+        <div id="kesfet-explorer" class="kesfet-explorer"></div>
+      </div>
+      <div class="kesfet-panel" id="kesfet-panel-hamleler" role="tabpanel" hidden>
+        <div id="kesfet-liste" class="kesfet-liste"></div>
+        <div class="kesfet-arac"><button type="button" class="cizgili" data-kis="yeni">Yeni Tahta</button><button type="button" class="cizgili" data-kis="cevir">Tahtayı Çevir</button><button type="button" class="cizgili" data-kis="fen">FEN Kur</button><button type="button" class="cizgili" data-kis="pgn">PGN Kopyala</button><button type="button" class="ana" data-kis="rapor">Gözden Geçir (Maç Raporu)</button></div>
+      </div>
+    </section>
+  </section>
+</main>
 <div id="profil-modal" class="modal" hidden></div>
 <div id="ozet-modal" class="modal" hidden></div>
 <div id="pgn-modal" class="modal" hidden></div>
+<div id="kesfet-fen-modal" class="modal" hidden></div>
 <div id="bildirim" class="bildirim" role="status" hidden></div>
 <script type="module" src="js/app.js"></script>
 </body>

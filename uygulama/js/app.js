@@ -1,4 +1,4 @@
-import { tasSvg, tasCiz, taslarDefs, alinanTaslarVeFark, TAS_SIRA } from './taslar.js';
+import { tasSvg, tasCiz, taslarDefs, alinanTaslarVeFark, alinanTaslarCiz } from './taslar.js';
 import { SINIF, rozet, rozetIc, rozetDefs, ikon } from './ikonlar.js';
 import { Tahta, okYolu } from './tahta.js';
 import { san, tarih, sayi, cumle } from './turkce.js';
@@ -16,6 +16,7 @@ import { ozetModalAc } from './ozet-karti.js';
 import { SerbestAnaliz } from './serbest.js';
 import { BulmacaOturum, bulmacaKuyrugu } from './bulmaca.js';
 import { clkSerisi, saatKocluk, saatYaz, kalanSure } from './saat.js';
+import { kesfetKur } from './kesfet.js';
 
 const DEVAM_SINIF = ['hatali', 'yanlis', 'vahim']; // İnce Hata ?!, Hata ?, Vahim Hata ??
 const TEHDIT_SINIF = ['hatali', 'yanlis', 'vahim'];
@@ -45,7 +46,7 @@ const modSinif = () => { $('analiz').classList.toggle('serbest', serbest.aktif);
 /* ---- tema ---- */
 function temaKur() {
   kok.dataset.tema = ayar.tema; document.querySelector('meta[name=theme-color]').content = TEMA[ayar.tema][1];
-  listeCiz(); temaListe(); if (O) hepsiniCiz();
+  listeCiz(); temaListe(); if (O) hepsiniCiz(); if (!$('kesfet').hidden) kesfetArayuz?.ciz();
 }
 const KESIT = [['k', 'b', 0, 0], ['p', 'b', 1, 0], ['r', 'b', 0, 1], ['n', 'w', 1, 1], ['q', 'w', 0, 2], ['b', 'w', 1, 2]];
 function temaListe() {
@@ -54,7 +55,7 @@ function temaListe() {
 $('temalar').onclick = e => { const b = e.target.closest('button'); if (b) { ayar.tema = b.dataset.tema; ayarYaz(); temaKur(); $('temalar').querySelector(`[data-tema=${ayar.tema}]`).focus({ preventScroll: true }); } };
 
 /* ---- gezinme (geri tuşu çalışsın diye adres çapası) ---- */
-const EKRAN = ['maclar', 'analiz', 'rapor', 'ayarlar'];
+const EKRAN = ['maclar', 'analiz', 'rapor', 'ayarlar', 'kesfet'];
 function goster() {
   onizlemeDurdur(false);
   const h = location.hash.slice(1);
@@ -66,6 +67,7 @@ function goster() {
   if (e === 'analiz') { listeAc(false); devamEt(); analizCiz(); }
   if (e === 'rapor') { devamEt(); raporCiz(); }
   if (e === 'ayarlar') ayarCiz();
+  if (e === 'kesfet') kesfetArayuz?.ac();
   scrollTo(0, 0);
 }
 const git = e => { if (location.hash.slice(1) === e) goster(); else location.hash = e; };
@@ -183,14 +185,7 @@ const beyazW = (k, sira) => { if (!k) return null; if (k.bitti) return k.bitti =
 const siraAt = i => O.fenler[i].split(' ')[1], hamleNo = i => `${Math.ceil(i / 2)}${i % 2 ? '.' : '...'}`;
 // Oyuncu çubukları: avatar/takma ad + kalan süre (varsa) + isabet.
 // Alınan taşlar (rakip rengin küçük SVG'leri, üst üste binik) + yalnız önde olan tarafa +puan.
-function materyalIc(mat, r) {
-  const tasRenk = r === 'w' ? 'b' : 'w'; // alınan taşlar rakibin taşlarıdır
-  let s = '';
-  for (const t of TAS_SIRA) for (let i = 0; i < mat[r][t]; i++) s += `<span class="tas ${tasRenk}">${tasSvg(ayar.tema, t, tasRenk)}</span>`;
-  const onde = r === 'w' ? mat.fark > 0 : mat.fark < 0;
-  if (onde) s += `<b class="malzeme-fark">+${Math.abs(mat.fark)}</b>`;
-  return s;
-}
+const materyalIc = (mat, r) => alinanTaslarCiz(mat, r, ayar.tema);
 function materyalGuncelle(fen) {
   if (!O || !fen) return;
   const mat = alinanTaslarVeFark(fen);
@@ -587,6 +582,7 @@ async function paylasimAc(h) {
 /* ---- başlat ---- */
 document.querySelector('#defs defs').innerHTML = taslarDefs() + rozetDefs(); $('ad').value = ayar.ad; maclar = globalThis.SA_MACLAR || oku('liste', []); sekmeCiz(); listeAc(false); temaKur(); tehditAnahtarCiz();
 const profilArayuz = profilKur({ degisti: eslesmeYenile });
+const kesfetArayuz = kesfetKur({ temaAl: () => ayar.tema, derinlikAl: () => ayar.derinlik, raporAc: mac => oyunAc(mac), bildirim });
 $('ozet-dugme').onclick = () => { if (O?.bitti) ozetModalAc(ozetVeri()); };
 if ($('profil-duzenle')) $('profil-duzenle').onclick = () => profilArayuz?.ac();
 { const a = oku('acik', null); if (a?.mac && ['#analiz', '#rapor', '#ayarlar'].includes(location.hash) && oyunAc(a.mac, true)) { O.no = Math.min(a.no || 0, O.h.length); O.ters = !!a.ters; } }
