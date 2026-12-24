@@ -1,7 +1,7 @@
 // node --test testler/ — tahmini ELO, üç evre ayrımı, harf notu ve NaN üretmeme garantisi.
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { Chess } from '../uygulama/js/satranc.js';
-import { eloHesapla, evreKarnesi, evreSinirlari, harfNotu, kazanmaYuzdesi, hamleDogruluk, konumAgirlik, oyunSonuMu, malzeme } from '../uygulama/js/performans.js';
+import { eloHesapla, evreKarnesi, evreSinirlari, harfNotu, kazanmaYuzdesi, hamleDogruluk, konumAgirlik, oyunSonuMu, malzeme, bosEvreNeden } from '../uygulama/js/performans.js';
 
 const BAS = new Chess().fen();
 function oyna(sanlar) { const c = new Chess(); const h = sanlar.map(s => c.move(s)); return { h, fenler: [h[0].before, ...h.map(m => m.after)] }; }
@@ -63,7 +63,7 @@ test('açılış sınırı 12-30 ply arasına kelepçelenir', () => {
   assert.equal(evreSinirlari(40, 20, fenler).acilisSonu, 20);
   assert.equal(evreSinirlari(8, 20, fenler).acilisSonu, 8);
 });
-test('oyun sonu malzeme ile tespit edilir (<=26 veya vezir yok <=30)', () => {
+test('oyun sonu malzeme ile tespit edilir (<=28 veya vezir yok <=32)', () => {
   const dusuk = '8/8/8/8/8/1k6/8/1KQ5 w - - 0 1';
   const fenler = Array(40).fill(BAS); fenler[25] = dusuk;
   assert.equal(evreSinirlari(40, 10, fenler).oyunSonuBas, 25);
@@ -72,6 +72,30 @@ test('oyun sonu malzeme ile tespit edilir (<=26 veya vezir yok <=30)', () => {
   assert.equal(malzeme(vezirYok).piyonDisi, 29); assert.equal(malzeme(vezirYok).vezirlerYok, true);
   assert.equal(oyunSonuMu(vezirYok), true);
   assert.equal(oyunSonuMu(BAS), false);
+});
+test('oyun sonu eşik sınırları: 28/29 (vezirli) ve 32/33 (vezirsiz)', () => {
+  // malzeme.piyonDisi vezirleri ayrı izler; toplama yalnız kale/fil/at girer.
+  const q28 = '4k3/8/8/8/8/8/RB6/QRRRR2K w - - 0 1';
+  assert.equal(malzeme(q28).piyonDisi, 28); assert.equal(malzeme(q28).vezirlerYok, false); assert.equal(oyunSonuMu(q28), true);
+  const q29 = '4k3/8/8/8/8/8/BBB5/QRRRR2K w - - 0 1';
+  assert.equal(malzeme(q29).piyonDisi, 29); assert.equal(oyunSonuMu(q29), false);
+  const nq32 = '4k3/8/8/8/8/8/BB6/RRRRBB1K w - - 0 1';
+  assert.equal(malzeme(nq32).piyonDisi, 32); assert.equal(malzeme(nq32).vezirlerYok, true); assert.equal(oyunSonuMu(nq32), true);
+  const nq33 = '4k3/8/8/8/8/8/BBB5/RRRBBB1K w - - 0 1';
+  assert.equal(malzeme(nq33).piyonDisi, 33); assert.equal(oyunSonuMu(nq33), false);
+});
+test('oyun sonu en az 4 ply oynanmadan başlamaz', () => {
+  const bos = '4k3/8/8/8/8/8/8/4K3 w - - 0 1';
+  const kisa = Array(3).fill(BAS); kisa[2] = bos;
+  assert.equal(evreSinirlari(3, 0, kisa).oyunSonuBas, 3);
+  const erken = Array(40).fill(BAS); erken[3] = bos;
+  assert.equal(evreSinirlari(40, 0, erken).oyunSonuBas, 40); // açılış sınırından önceki oyun sonu malzemesi yok sayılır
+});
+test('boş oyun sonu evresi bağlamsal neden (mat / diğer)', () => {
+  assert.equal(bosEvreNeden('sonu', 38, true), 'Maç 19. hamlede oyun ortasında matla sona erdi.');
+  assert.equal(bosEvreNeden('sonu', 37, false), 'Maç 19. hamlede oyun sonuna geçilmeden tamamlandı.');
+  assert.equal(bosEvreNeden('ortasi', 10, false), 'Bu evreye ulaşılmadı.');
+  assert.equal(bosEvreNeden('acilis', 4, true), 'Bu evreye ulaşılmadı.');
 });
 test('10 hamlede biten maç: oyun sonu yok (—), açılış ve orta var', () => {
   const { h, fenler } = oyna(UZUN); const { sonuc, konum } = sahte(h, fenler, 0, 0);

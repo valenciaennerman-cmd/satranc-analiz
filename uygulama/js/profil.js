@@ -1,11 +1,14 @@
-// Oyuncu profili: localStorage, avatar (canvas kırpma + hazır SVG) ve PGN ad eşleştirme.
-// Veri işlevleri saf ve Node'da sınanabilir; arayüz (profilKur) yalnız tarayıcıda çağrılır.
+// Oyuncu profili: localStorage, avatar (etkileşimli çember kırpıcı + hazır SVG) ve PGN ad eşleştirme.
+// Veri işlevleri ve kırpma matematiği saf, Node'da sınanabilir; arayüz (profilKur) yalnız tarayıcıda çağrılır.
 
 const ANAHTAR = 'satranc_oyuncu_profili_v1';
-export const EMOJILER = ['⚡', '🧠', '🔥', '🛡️', '🎯', '🦅', '♟️', '👑'];
-export const VARSAYILAN = { takmaAd: '', emoji: '♟️', avatar: null, lichess: '', chesscom: '' };
+export const VARSAYILAN = { takmaAd: '', avatar: null, lichess: '', chesscom: '' };
 
-export function profilOku() { try { return { ...VARSAYILAN, ...JSON.parse(localStorage.getItem(ANAHTAR)) }; } catch { return { ...VARSAYILAN }; } }
+// Eski sürümden kalma `emoji` alanı sessizce ayıklanır; yeni kayıtlarda saklanmaz.
+export function profilOku() {
+  try { const { emoji, ...kalan } = JSON.parse(localStorage.getItem(ANAHTAR)) ?? {}; return { ...VARSAYILAN, ...kalan }; }
+  catch { return { ...VARSAYILAN }; }
+}
 export function profilYaz(p) { try { localStorage.setItem(ANAHTAR, JSON.stringify(p)); return true; } catch { return false; } }
 
 /* ---- hazır minimalist SVG avatarlar (koyu tema, data URL; CORS yok) ---- */
@@ -47,25 +50,67 @@ export function eslesmeBul(profil, beyazAd, siyahAd) {
   return null;
 }
 
-/* ---- avatar kırpma (istemci tarafı canvas) ---- */
-export async function avatarKirp(dosya) {
-  const url = URL.createObjectURL(dosya), img = new Image();
-  try {
-    await new Promise((ok, hata) => { img.onload = ok; img.onerror = () => hata(new Error('Görsel okunamadı')); img.src = url; });
-    const boyut = 128, kenar = Math.min(img.width, img.height), sx = (img.width - kenar) / 2, sy = (img.height - kenar) / 2;
-    const tuval = document.createElement('canvas'); tuval.width = boyut; tuval.height = boyut;
-    tuval.getContext('2d').drawImage(img, sx, sy, kenar, kenar, 0, 0, boyut, boyut);
-    let son = tuval.toDataURL('image/webp', .85);
-    if (!son.startsWith('data:image/webp')) son = tuval.toDataURL('image/jpeg', .85);
-    return son;
-  } finally { URL.revokeObjectURL(url); }
+/* ---- çember kırpıcı matematiği (saf, Node'da sınanabilir) ---- */
+export const KIRP_KUTU = 220;   // önizleme kutusu kenarı (px)
+export const KIRP_CEMBER = 180; // kadraj çemberi çapı (px)
+export const KIRP_CIKTI = 128;  // kayıt çıktısı kenarı (px)
+export const ZOOM_EN = 1, ZOOM_COK = 3;
+
+// +0 eklemesi -0'u normalize eder: Math.min(0, -0) === -0, sıfır aralığında negatif ofset -0 üretmesin.
+export const kelepcele = (deger, en, cok) => Math.min(cok, Math.max(en, deger)) + 0;
+
+// baseScale: fotoğrafın kısa kenarı çember çapını tam doldurur (cover).
+// Ofsetler, çember içinde boş kenar kalmayacak şekilde [-max, +max] aralığına sıkıştırılır;
+// zoom küçülünce max daraldığı için mevcut ofsetler de yeniden kelepçelenmiş olur.
+export function kirpmaHesapla({ genislik, yukseklik, zoom = 1, offsetX = 0, offsetY = 0, cemberCapi = KIRP_CEMBER }) {
+  const z = kelepcele(zoom, ZOOM_EN, ZOOM_COK);
+  const baseScale = Math.max(cemberCapi / genislik, cemberCapi / yukseklik);
+  const toplamOlcek = baseScale * z;
+  const maxOffsetX = Math.max(0, (genislik * toplamOlcek - cemberCapi) / 2);
+  const maxOffsetY = Math.max(0, (yukseklik * toplamOlcek - cemberCapi) / 2);
+  return { zoom: z, baseScale, toplamOlcek, maxOffsetX, maxOffsetY, offsetX: kelepcele(offsetX, -maxOffsetX, maxOffsetX), offsetY: kelepcele(offsetY, -maxOffsetY, maxOffsetY) };
 }
 
-const ilkEmoji = s => {
-  const t = String(s ?? '').trim(); if (!t) return '';
-  if (typeof Intl !== 'undefined' && Intl.Segmenter) { const it = new Intl.Segmenter('tr', { granularity: 'grapheme' }).segment(t)[Symbol.iterator]().next(); return it.done ? '' : it.value.segment; }
-  return t.slice(0, 2);
-};
+/* ---- avatar kırpma (istemci tarafı canvas) ---- */
+const gorselYukle = dosya => new Promise((ok, hata) => {
+  const url = URL.createObjectURL(dosya), img = new Image();
+  img.onload = () => { URL.revokeObjectURL(url); ok(img); };
+  img.onerror = () => { URL.revokeObjectURL(url); hata(new Error('Görsel okunamadı')); };
+  img.src = url;
+});
+
+// Önizleme çemberinin içinde kalan kadrajı, önizlemeyle birebir aynı koordinatlardan
+// 128×128 canvas'a çizer; image/webp (destek yoksa image/jpeg), kalite 0.88.
+export function avatarKirp(img, { zoom = 1, offsetX = 0, offsetY = 0 } = {}) {
+  const d = kirpmaHesapla({ genislik: img.naturalWidth, yukseklik: img.naturalHeight, zoom, offsetX, offsetY });
+  const k = KIRP_CIKTI / KIRP_CEMBER;
+  const dx = (KIRP_KUTU - img.naturalWidth * d.toplamOlcek) / 2 + d.offsetX;
+  const dy = (KIRP_KUTU - img.naturalHeight * d.toplamOlcek) / 2 + d.offsetY;
+  const tuval = document.createElement('canvas'); tuval.width = KIRP_CIKTI; tuval.height = KIRP_CIKTI;
+  tuval.getContext('2d').drawImage(img, dx * k, dy * k, img.naturalWidth * d.toplamOlcek * k, img.naturalHeight * d.toplamOlcek * k);
+  let son = tuval.toDataURL('image/webp', .88);
+  if (!son.startsWith('data:image/webp')) son = tuval.toDataURL('image/jpeg', .88);
+  return son;
+}
+
+// Canlı çember önizleme: fotoğraf + çember dışı yarı saydam koyu maske + vurgu halkası.
+function kirpOnizlemeCiz(tuval, img, d) {
+  const ctx = tuval.getContext('2d'), dpr = tuval.width / KIRP_KUTU;
+  const stil = getComputedStyle(document.documentElement);
+  const zemin = stil.getPropertyValue('--kuyu').trim() || '#0b0f17';
+  const vurgu = stil.getPropertyValue('--vurgu').trim() || '#E3B05F';
+  const dx = (KIRP_KUTU - img.naturalWidth * d.toplamOlcek) / 2 + d.offsetX;
+  const dy = (KIRP_KUTU - img.naturalHeight * d.toplamOlcek) / 2 + d.offsetY;
+  const c = KIRP_KUTU / 2, r = KIRP_CEMBER / 2;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = zemin; ctx.fillRect(0, 0, KIRP_KUTU, KIRP_KUTU);
+  ctx.drawImage(img, dx, dy, img.naturalWidth * d.toplamOlcek, img.naturalHeight * d.toplamOlcek);
+  ctx.beginPath(); ctx.rect(0, 0, KIRP_KUTU, KIRP_KUTU); ctx.arc(c, c, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.58)'; ctx.fill('evenodd');
+  ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
+  ctx.strokeStyle = vurgu; ctx.lineWidth = 2; ctx.stroke();
+}
+
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 /* ---- arayüz: profil butonu + modal ---- */
@@ -79,34 +124,81 @@ export function profilKur({ degisti }) {
 
   modal.innerHTML = `<div class="modal-ic" role="dialog" aria-modal="true" aria-label="Oyuncu profili">
     <header class="modal-bas"><h2>Oyuncu Profili</h2><button type="button" class="ib" id="profil-kapat" aria-label="Kapat">&#10005;</button></header>
-    <div class="profil-ust"><img id="profil-onizleme" class="profil-buyuk" src="${avatarGoster(p.avatar)}" alt="Avatar önizleme"><div class="profil-emoji-onizleme" id="profil-emoji-onizleme">${esc(p.emoji || '♟️')}</div></div>
+    <div class="profil-ust"><img id="profil-onizleme" class="profil-buyuk" src="${avatarGoster(p.avatar)}" alt="Avatar önizleme"></div>
     <label class="alan"><span>Site Takma Adı</span><input id="profil-ad" type="text" maxlength="24" placeholder="ör. Kaptan" value="${esc(p.takmaAd)}"></label>
-    <div class="alan"><span>Tarz Emojisi</span><div class="emoji-palet" id="profil-emojiler">${EMOJILER.map(e => `<button type="button" data-emoji="${e}" aria-pressed="${e === p.emoji}">${e}</button>`).join('')}</div><input id="profil-emoji-serbest" type="text" inputmode="text" autocomplete="off" placeholder="Serbest tek emoji" aria-label="Serbest tek emoji"></div>
     <div class="alan"><span>Avatar</span><div class="avatar-izgara" id="profil-hazir">${HAZIR_AVATARLAR.map(a => `<button type="button" data-avatar="${a.ad}" aria-label="${a.ad}" aria-pressed="${p.avatar === a.url}"><img src="${a.url}" alt=""></button>`).join('')}</div>
-      <label class="dosya-sec"><input id="profil-dosya" type="file" accept="image/*" hidden><span class="cizgili">Bilgisayardan görsel yükle</span></label><p class="ipucu">Yüklenen görsel merkezden kare kırpılıp 128×128 sıkıştırılır.</p></div>
+      <label class="dosya-sec"><input id="profil-dosya" type="file" accept="image/*" hidden><span class="cizgili">Bilgisayardan görsel yükle</span></label>
+      <div class="kirpici" id="profil-kirpici" hidden>
+        <canvas id="profil-kirp-tuval" class="kirp-tuval" role="img" aria-label="Avatar kadraj önizlemesi: fotoğrafı sürükleyerek kadrajla"></canvas>
+        <label class="kirp-zoom"><span>Yakınlaştırma</span><input id="profil-kirp-zoom" class="kay" type="range" min="${ZOOM_EN}" max="${ZOOM_COK}" step="0.01" value="1" style="--f:0%"></label>
+        <div class="kirp-dugmeler"><button type="button" class="cizgili" id="profil-kirp-sifirla">Sıfırla</button><button type="button" class="cizgili" id="profil-kirp-degistir">Fotoğraf Değiştir</button><button type="button" class="ana" id="profil-kirp-uygula">Kırpmayı Uygula</button></div>
+      </div>
+      <p class="ipucu">Hazır figür seç ya da fotoğraf yükle; fotoğrafı çember içinde sürükleyip yakınlaştırarak kadrajla. Çemberin içi 128×128 olarak kaydedilir.</p></div>
     <label class="alan"><span>Lichess Kullanıcı Adı</span><input id="profil-lichess" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="lichess.org/…" value="${esc(p.lichess)}"></label>
     <label class="alan"><span>Chess.com Kullanıcı Adı</span><input id="profil-chesscom" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="chess.com/member/…" value="${esc(p.chesscom)}"></label>
     <button type="button" class="ana" id="profil-kaydet">Kaydet</button>
   </div>`;
 
   const $ = id => modal.querySelector('#' + id);
-  const onizleme = $('profil-onizleme'), emojiOn = $('profil-emoji-onizleme');
-  const emojiSec = e => { p.emoji = e; emojiOn.textContent = e || '♟️'; modal.querySelectorAll('[data-emoji]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.emoji === e))); };
+  const onizleme = $('profil-onizleme');
   const avatarSec = a => { p.avatar = a; onizleme.src = avatarGoster(a); modal.querySelectorAll('[data-avatar]').forEach(b => b.setAttribute('aria-pressed', String(HAZIR_AVATARLAR.find(x => x.ad === b.dataset.avatar)?.url === a))); };
 
-  const ac = () => { p = profilOku(); $('profil-ad').value = p.takmaAd; $('profil-lichess').value = p.lichess; $('profil-chesscom').value = p.chesscom; emojiSec(p.emoji || '♟️'); avatarSec(p.avatar); modal.hidden = false; $('profil-ad').focus(); };
-  const kapat = () => { modal.hidden = true; dugme.focus(); };
+  /* ---- çember kırpıcı: sürükle (pan) + tekerlek/sürgü (zoom) + kelepçe ---- */
+  const kirpici = $('profil-kirpici'), kirpTuval = $('profil-kirp-tuval'), zoomKay = $('profil-kirp-zoom');
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  kirpTuval.width = KIRP_KUTU * dpr; kirpTuval.height = KIRP_KUTU * dpr;
+  let kirp = null, suruk = null; // kirp: { img, zoom, offsetX, offsetY }; suruk: { id, x, y }
+  const kirpGuncelle = () => {
+    if (!kirp) return;
+    const d = kirpmaHesapla({ genislik: kirp.img.naturalWidth, yukseklik: kirp.img.naturalHeight, zoom: kirp.zoom, offsetX: kirp.offsetX, offsetY: kirp.offsetY });
+    kirp.zoom = d.zoom; kirp.offsetX = d.offsetX; kirp.offsetY = d.offsetY;
+    kirpOnizlemeCiz(kirpTuval, kirp.img, d);
+    zoomKay.value = String(d.zoom);
+    zoomKay.style.setProperty('--f', (d.zoom - ZOOM_EN) / (ZOOM_COK - ZOOM_EN) * 100 + '%');
+  };
+  const kirpGizle = () => { kirp = null; suruk = null; kirpici.hidden = true; kirpTuval.classList.remove('surukleniyor'); };
+  const kirpAc = img => { kirp = { img, zoom: 1, offsetX: 0, offsetY: 0 }; suruk = null; kirpici.hidden = false; kirpGuncelle(); };
+  const kirpUygula = () => { if (!kirp) return; avatarSec(avatarKirp(kirp.img, kirp)); kirpGizle(); };
+
+  kirpTuval.addEventListener('pointerdown', e => {
+    if (!kirp) return;
+    suruk = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    kirpTuval.setPointerCapture(e.pointerId);
+    kirpTuval.classList.add('surukleniyor');
+    e.preventDefault();
+  });
+  kirpTuval.addEventListener('pointermove', e => {
+    if (!kirp || !suruk || e.pointerId !== suruk.id) return;
+    kirp.offsetX += e.clientX - suruk.x; kirp.offsetY += e.clientY - suruk.y;
+    suruk.x = e.clientX; suruk.y = e.clientY;
+    kirpGuncelle();
+  });
+  const surukBitir = e => { if (!suruk || e.pointerId !== suruk.id) return; suruk = null; kirpTuval.classList.remove('surukleniyor'); };
+  kirpTuval.addEventListener('pointerup', surukBitir);
+  kirpTuval.addEventListener('pointercancel', surukBitir);
+  kirpTuval.addEventListener('wheel', e => {
+    if (!kirp) return;
+    e.preventDefault();
+    kirp.zoom = kelepcele(kirp.zoom * Math.exp(-e.deltaY * .0015), ZOOM_EN, ZOOM_COK);
+    kirpGuncelle();
+  }, { passive: false });
+  zoomKay.oninput = () => { if (!kirp) return; kirp.zoom = +zoomKay.value; kirpGuncelle(); };
+  $('profil-kirp-sifirla').onclick = () => { if (!kirp) return; kirp.zoom = 1; kirp.offsetX = 0; kirp.offsetY = 0; kirpGuncelle(); };
+  $('profil-kirp-degistir').onclick = () => $('profil-dosya').click();
+  $('profil-kirp-uygula').onclick = kirpUygula;
+
+  const ac = () => { p = profilOku(); $('profil-ad').value = p.takmaAd; $('profil-lichess').value = p.lichess; $('profil-chesscom').value = p.chesscom; avatarSec(p.avatar); kirpGizle(); modal.hidden = false; $('profil-ad').focus(); };
+  const kapat = () => { kirpGizle(); modal.hidden = true; dugme.focus(); };
   dugme.onclick = ac;
   $('profil-kapat').onclick = kapat;
   modal.addEventListener('click', e => { if (e.target === modal) kapat(); });
   addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) kapat(); });
 
-  $('profil-emojiler').onclick = e => { const b = e.target.closest('[data-emoji]'); if (b) emojiSec(b.dataset.emoji); };
-  $('profil-emoji-serbest').oninput = e => { const em = ilkEmoji(e.target.value); if (em) { emojiSec(em); e.target.value = em; } };
-  $('profil-hazir').onclick = e => { const b = e.target.closest('[data-avatar]'); if (b) avatarSec(HAZIR_AVATARLAR.find(x => x.ad === b.dataset.avatar)?.url); };
-  $('profil-dosya').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { avatarSec(await avatarKirp(f)); } catch { /* okunamadı: sessiz geç */ } e.target.value = ''; };
+  $('profil-hazir').onclick = e => { const b = e.target.closest('[data-avatar]'); if (b) { avatarSec(HAZIR_AVATARLAR.find(x => x.ad === b.dataset.avatar)?.url); kirpGizle(); } };
+  $('profil-dosya').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { kirpAc(await gorselYukle(f)); } catch { /* okunamadı: sessiz geç */ } };
 
   $('profil-kaydet').onclick = () => {
+    if (kirp) kirpUygula(); // açık kadraj kaydedilmeden modal kapanmasın
     p.takmaAd = $('profil-ad').value.trim().slice(0, 24);
     p.lichess = $('profil-lichess').value.trim();
     p.chesscom = $('profil-chesscom').value.trim();
