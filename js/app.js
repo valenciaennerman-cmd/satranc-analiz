@@ -6,9 +6,15 @@ import { maclariGetir, hamleleriAc, sonucYaz, adCoz, KaynakHatasi, kapaliHata } 
 import { acilisBul } from './acilis.js';
 import { siniflaBir, isabet, say, SIRA, olasilik } from './siniflar.js';
 import { acikla } from './aciklama.js';
-import { topluAnaliz, motorSec, motoruKapat, tamVar } from './motor.js';
+import { topluAnaliz, motorSec, motoruKapat, tekAnaliz } from './motor.js';
 import { ORNEKLER } from './ornek.js';
 import { Chess } from './satranc.js';
+import { profilOku, profilKur, eslesmeBul, pgnKimlik, varsayilanAvatar } from './profil.js';
+import { eloHesapla, evreKarnesi } from './performans.js';
+import { cezaVaryasyonu, izleyiciBaslat } from './izle.js';
+import { ozetModalAc } from './ozet-karti.js';
+
+const DEVAM_SINIF = ['hatali', 'yanlis', 'vahim']; // İnce Hata ?!, Hata ?, Vahim Hata ??
 
 const $ = id => document.getElementById(id), kok = document.documentElement;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -38,6 +44,7 @@ $('temalar').onclick = e => { const b = e.target.closest('button'); if (b) { aya
 /* ---- gezinme (geri tuşu çalışsın diye adres çapası) ---- */
 const EKRAN = ['maclar', 'analiz', 'rapor', 'ayarlar'];
 function goster() {
+  onizlemeDurdur(false);
   let e = location.hash.slice(1); if (!EKRAN.includes(e) || ((e === 'analiz' || e === 'rapor') && !O)) e = 'maclar';
   const onceki = EKRAN.find(x => !$(x).hidden); if (e === 'ayarlar' && onceki !== 'ayarlar') nereden = onceki;
   EKRAN.forEach(x => { $(x).hidden = x !== e; });
@@ -102,8 +109,9 @@ $('liste').onclick = e => { const b = e.target.closest('.mac'); if (b) oyunAc((m
 function oyunAc(mac, kal) {
   const olmaz = metin => { hata = new KaynakHatasi('mac', 'Bu maç açılamadı', metin); listeCiz(); scrollTo(0, 0); };
   let h; try { h = hamleleriAc(mac); } catch (x) { console.error(x); return olmaz('Maçın hamleleri okunamadı. Başka bir maç seç.'); } if (!h.length) return olmaz('Bu maçta hiç hamle oynanmamış. Başka bir maç seç.');
-  is?.durdur(); is = null; const fenler = h.map(m => m.after);
-  O = { mac, h, fenler: [h[0].before, ...fenler], acilis: acilisBul(fenler), konum: Array(h.length + 1).fill(null), sonuc: Array(h.length).fill(null), no: 0, ters: mac.ben === 'b', tur: motorSec(ayar.motor), derinlik: ayar.derinlik, bitti: false, indirme: null, metin: {} };
+  is?.durdur(); is = null; onizlemeDurdur(false); const fenler = h.map(m => m.after);
+  const kimlik = pgnKimlik(mac), eslesme = eslesmeBul(profilOku(), kimlik.beyaz, kimlik.siyah);
+  O = { mac, h, kimlik, eslesme, fenler: [h[0].before, ...fenler], acilis: acilisBul(fenler), konum: Array(h.length + 1).fill(null), sonuc: Array(h.length).fill(null), no: 0, ters: eslesme ? eslesme.renk === 'b' : mac.ben === 'b', tur: motorSec(ayar.motor), derinlik: ayar.derinlik, bitti: false, indirme: null, metin: {} };
   const son = h[h.length - 1]; if (son.san.endsWith('#')) O.konum[h.length] = { bitti: 'mat' }; else if (bitmis(son.after)) O.konum[h.length] = { bitti: 'berabere' };
   onbellekten(); if (!kal) git('analiz'); return true;
 }
@@ -111,17 +119,16 @@ const bitmis = f => { const c = new Chess(f); return c.isStalemate() || c.isInsu
 const anahtar = () => `a:${O.mac.id}:${O.tur}:${O.derinlik}`;
 function onbellekten() { const v = oku(anahtar(), null); if (v?.length === O.konum.length) { O.konum = v; tumSinif(); O.bitti = O.sonuc.every(Boolean); } }
 function onbellege() { let l = oku('sira', []); const k = anahtar(); l = l.filter(x => x !== k); l.push(k); while (l.length > 40) localStorage.removeItem('sa:' + l.shift()); while (!yaz(k, O.konum) && l.length > 1) localStorage.removeItem('sa:' + l.shift()); yaz('sira', l); }
-const uci = m => m.from + m.to + (m.promotion || '');
 function tumSinif() { O.sonuc.fill(null); for (let i = 0; i < O.h.length; i++) O.sonuc[i] = siniflaBir(i, O.h, O.konum, O.acilis.sayi, O.sonuc[i - 1]); O.metin = {}; }
 function devamEt() {
-  if (!O || O.bitti || is) return; const oyun = O, kitap = O.acilis.sayi, us = O.h.map(uci); O.hata = '';
-  // Kitaptaki konumlar hızlı taranır; kitaptan çıkıştan itibaren seçilen derinlik kullanılır.
-  const isler = O.konum.map((k, i) => k ? null : { no: i, konum: 'startpos' + (i ? ' moves ' + us.slice(0, i).join(' ') : ''), derinlik: i < kitap ? Math.min(10, O.derinlik) : O.derinlik }).filter(Boolean);
-  is = topluAnaliz(O.tur, isler, {
+  if (!O || O.bitti || is) return; const oyun = O, kitap = O.acilis.sayi; O.hata = '';
+  // Kitaptaki konumlar hızlı taranır; kitaptan çıkıştan itibaren seçilen derinlik kullanılır. Bulut motoru FEN ister.
+  const isler = O.konum.map((k, i) => k ? null : { no: i, fen: O.fenler[i], derinlik: i < kitap ? Math.min(10, O.derinlik) : O.derinlik }).filter(Boolean);
+  is = topluAnaliz(isler, {
     ilerle(p) { if (O !== oyun) return; O.indirme = p; durumYaz(); },
     sonuc(i, r) { if (O !== oyun || !r.satirlar.length) return; O.konum[i] = r; for (let k = Math.max(0, i - 1); k <= Math.min(i + 1, O.h.length - 1); k++) { O.sonuc[k] = siniflaBir(k, O.h, O.konum, kitap, O.sonuc[k - 1]); delete O.metin[k]; } cizSonra(); },
-    bitti(t) { if (O !== oyun) return; is = null; O.tur = t; tumSinif(); O.bitti = O.sonuc.every(Boolean); if (!O.bitti) O.hata = 'Bazı hamleler analiz edilemedi.'; else { onbellege(); const a = isabet(O.h, O.sonuc); const z = oku('ozet', {}); z[O.mac.id] = Math.round(a[O.mac.ben] * 10) / 10; yaz('ozet', z); } hepsiniCiz(); },
-    hata(x) { if (O !== oyun) return; console.error(x); is = null; O.hata = 'Motor bu cihazda çalışamadı. Ayarlardan Lite sürümü seçip yeniden dene.'; hepsiniCiz(); },
+    bitti(t) { if (O !== oyun) return; is = null; O.tur = t; tumSinif(); O.bitti = O.sonuc.every(Boolean); if (!O.bitti) O.hata = 'Bazı hamleler analiz edilemedi.'; else { onbellege(); const a = isabet(O.h, O.sonuc), av = a?.[oyuncuRengi()]; if (av != null) { const z = oku('ozet', {}); z[O.mac.id] = Math.round(av * 10) / 10; yaz('ozet', z); } } hepsiniCiz(); },
+    hata(x) { if (O !== oyun) return; console.error(x); is = null; O.hata = 'Bulut analizine ulaşılamadı. İnternet bağlantını kontrol edip yeniden dene.'; hepsiniCiz(); },
   }); durumYaz();
 }
 let bekliyor = false; const cizSonra = () => { if (!bekliyor) { bekliyor = true; setTimeout(() => { bekliyor = false; if (O) hepsiniCiz(); }, 120); } };
@@ -131,7 +138,7 @@ const hepsiniCiz = () => { if (!$('analiz').hidden) analizCiz(); if (!$('rapor')
 const skor = () => O.mac.kazanan === 'w' ? '1-0' : O.mac.kazanan === 'b' ? '0-1' : '½-½';
 function durumYaz() { // başlıktaki sağ yazı ve ilerleme çubuğu (analiz ve rapor)
   const p = O.konum.filter(Boolean).length / O.konum.length, surer = !O.bitti, yuzde = Math.round((O.indirme ?? p) * 100);
-  const y = O.hata ? 'Durdu' : O.bitti ? `${O.mac.ornek ? `${esc(O.mac.tempo)} ${O.mac.yil}` : tarih(O.mac.tarih)}, <b>${skor()}</b>` : O.indirme != null ? `Motor iniyor %${yuzde}` : `Analiz %${yuzde}`;
+  const y = O.hata ? 'Durdu' : O.bitti ? `${O.mac.ornek ? `${esc(O.mac.tempo)} ${O.mac.yil}` : tarih(O.mac.tarih)}, <b>${skor()}</b>` : `Analiz %${yuzde}`;
   document.querySelectorAll('.durumyazi').forEach(x => { x.innerHTML = y; x.classList.toggle('suruyor', surer); });
   document.querySelectorAll('.cubuk').forEach(x => { x.hidden = !surer || !!O.hata; x.setAttribute('aria-valuenow', yuzde); x.firstChild.style.transform = `scaleX(${yuzde / 100})`; });
   $('analiz').dataset.durum = O.hata ? 'hata' : O.bitti ? 'bitti' : 'suruyor';
@@ -143,6 +150,7 @@ const beyazW = (k, sira) => { if (!k) return null; if (k.bitti) return k.bitti =
 const siraAt = i => O.fenler[i].split(' ')[1], hamleNo = i => `${Math.ceil(i / 2)}${i % 2 ? '.' : '...'}`;
 let cizilen = null;
 function analizCiz() {
+  if (onizleme) { durumYaz(); return; } // devam önizlemesi sürerken tahta bozulmaz
   durumYaz(); const i = O.no, h = O.h[i - 1], s = O.sonuc[i - 1], a = i ? (O.metin[i - 1] ??= s && acikla(i - 1, O.h, O.konum, O.sonuc, O.acilis.adHamle[i - 1])) : null, k = O.konum[i];
   const adim = cizilen?.O === O && i - cizilen.i === 1 ? [h.from, h.to] : cizilen?.O === O && i - cizilen.i === -1 ? [O.h[i].to, O.h[i].from] : null; cizilen = { O, i };
   [$('baslik').textContent, $('altbaslik').textContent] = acilisAd();
@@ -150,7 +158,12 @@ function analizCiz() {
   const w = beyazW(k, siraAt(i)), d = $('deger'), [b, y] = d.children;
   if (w !== null) { const p = puanYaz(k, siraAt(i)); b.style.height = w * 100 + '%'; y.textContent = p.length > 4 ? p.replace(/,\d$/, '') : p; y.className = ((w >= .5) !== O.ters ? 'alt ' : 'ustte ') + (w >= .5 ? 'kk' : 'ak'); d.setAttribute('aria-label', `Değerlendirme ${p}, beyazın kazanma şansı %${Math.round(w * 100)}`); $('gyuzde').textContent = '%' + Math.round(w * 100); }
   d.classList.toggle('ters', O.ters);
-  const yuzde = O.bitti ? isabet(O.h, O.sonuc) : null, oy = r => { const p = r === 'w' ? O.mac.beyaz : O.mac.siyah; return `${tasSvg(ayar.tema, 'k', r, { kenar: true })}<b>${esc(p.ad)}</b><span>${p.puan ? esc(p.puan) : 'Reyting yok'}</span><span class="is">İsabet</span><b>${yuzde ? '%' + sayi(yuzde[r]) : '…'}</b>`; };
+  const yuzde = O.bitti ? isabet(O.h, O.sonuc) : null, oy = r => {
+    const ad = r === 'w' ? O.kimlik.beyaz : O.kimlik.siyah, puan = r === 'w' ? O.kimlik.wElo : O.kimlik.bElo;
+    const ben = O.eslesme?.renk === r, pr = ben ? profilOku() : null;
+    const sol = ben ? `<img class="oyuncu-avatar" src="${pr.avatar || varsayilanAvatar}" alt=""><b>${esc(pr.takmaAd || ad)} ${esc(pr.emoji || '')}</b><span class="alt-ad">${esc(ad)}${puan ? ' · ' + esc(puan) : ''}</span>` : `${tasSvg(ayar.tema, 'k', r, { kenar: true })}<b>${esc(ad)}</b><span>${puan ? esc(puan) : 'Reyting yok'}</span>`;
+    return `${sol}<span class="is">İsabet</span><b>${yuzde ? '%' + sayi(yuzde[r]) : '…'}</b>`;
+  };
   $('oyuncu-ust').innerHTML = oy(O.ters ? 'w' : 'b'); $('oyuncu-alt').innerHTML = oy(O.ters ? 'b' : 'w');
   kartCiz(i, h, s, a); grafikCiz($('grafik'), i); $('gkaydir').max = O.h.length; $('gkaydir').value = i; $('gkaydir').setAttribute('aria-valuetext', h ? hamleNo(i) + san(h.san) : 'Başlangıç'); hamleListe(i);
   document.querySelectorAll('.tuslar [data-is]').forEach(x => { const t = x.dataset.is; x.disabled = (t === 'ilk' || t === 'geri') ? i === 0 : (t === 'ileri' || t === 'son') ? i === O.h.length : false; });
@@ -164,6 +177,7 @@ function kartCiz(i, h, s, a) {
   else {
     const p0 = puanYaz(O.konum[i - 1], siraAt(i - 1)), p1 = puanYaz(O.konum[i], siraAt(i));
     y = `<div class="kgovde">${bas(s.sinif, hamleNo(i) + san(h.san), SINIF[s.sinif].ad, `<div class="degisim" role="img" aria-label="Değerlendirme ${p0} iken ${p1} oldu"><span>${p0}</span>${OKCUK}<b>${p1}</b></div>`)}<p>${a.metin}</p></div>` + (a.iyi ? `<div class="iyi"><div><small>Daha iyi</small><strong>${a.iyi.no}${a.iyi.san}</strong></div><p>${cumle(a.iyi.neden)}.</p></div>` : '');
+    if (DEVAM_SINIF.includes(s.sinif)) y += `<div class="devam-dugmeler"><button type="button" class="cizgili" data-devam="ceza">Sonucunu Gör (Cezayı İzle)</button><button type="button" class="cizgili" data-devam="dogru">Doğrusunu Gör</button></div>`;
   }
   const k = $('kart'); if (kartCiz.y !== y) { kartCiz.y = y; k.innerHTML = y; } tasmaBak();
 }
@@ -212,29 +226,97 @@ function raporCiz() {
   grafikCiz($('grafik2'));
   const enCok = Math.max(1, ...SIRA.flatMap(s => [c.w[s] || 0, c.b[s] || 0])), birim = Math.min(8, 56 / enCok), h = (n = 0, s) => `<td><div><b${n ? '' : ' class="sifir"'}>${n}</b>${n ? `<i style="width:${Math.max(2, n * birim).toFixed(1)}px;background:${SINIF[s].renk}"></i>` : ''}</div></td>`;
   $('tablo').innerHTML = `<table><thead><tr><th scope="col">Beyaz</th><th scope="col">Hamle sınıfı</th><th scope="col">Siyah</th></tr></thead><tbody>${SIRA.map(s => `<tr>${h(c.w[s], s)}<th scope="row"><div>${rozet(s)}${SINIF[s].ad}</div></th>${h(c.b[s], s)}</tr>`).join('')}</tbody></table>`;
+  eloRozetCiz(); karneCiz(); $('ozet-dugme').disabled = !O.bitti;
+}
+function eloRozetCiz() {
+  const el = $('elo-rozet');
+  if (!O.bitti) { el.innerHTML = `<div class="elo-kart"><span>Tahmini Maç ELO'su</span><b>…</b><p>Analiz tamamlanınca hesaplanır.</p></div>`; return; }
+  const renk = oyuncuRengi(), obur = renk === 'w' ? 'b' : 'w';
+  const elo = eloHesapla(O.h, O.sonuc, O.konum, O.fenler, { w: O.kimlik.wElo, b: O.kimlik.bElo });
+  const pElo = elo[renk];
+  const govde = elo.yetersiz ? `<b>—</b><p>ELO tahmini için hamle sayısı yetersiz.</p>` : pElo == null ? `<b>—</b><p>Bu renk için yeterli hamle yok.</p>` : `<b>${pElo}</b><p>Bu maçta yaklaşık <strong>${pElo} ELO</strong> seviyesinde oynadın.</p>`;
+  el.innerHTML = `<div class="elo-kart"><span>Tahmini Maç ELO'su · ${renk === 'w' ? 'Beyaz' : 'Siyah'}</span>${govde}<small>Rakip (${obur === 'w' ? 'Beyaz' : 'Siyah'}): ${elo[obur] ?? '—'}</small></div>`;
+}
+function karneCiz() {
+  const el = $('karne');
+  if (!O.bitti) { el.innerHTML = ''; return; }
+  const karne = evreKarnesi(O.h, O.sonuc, O.konum, O.fenler, oyuncuRengi(), O.acilis.sayi);
+  const evreler = [['Açılış', 'acilis'], ['Oyun Ortası', 'ortasi'], ['Oyun Sonu', 'sonu']];
+  el.innerHTML = `<h2>Üç Evre Karnesi</h2><div class="karne-izgara">${evreler.map(([ad, k]) => { const e = karne[k]; return `<div class="karne-hucre"><span>${ad}</span>${e ? `<b class="harf harf-${e.harf[0]}">${e.harf}</b><i>%${Math.round(e.yuzde)}</i><p>${e.not}</p>` : `<b class="harf bos">—</b><p>Bu evreye ulaşılmadı.</p>`}</div>`; }).join('')}</div>`;
+}
+function ozetVeri() {
+  const renk = oyuncuRengi(), obur = renk === 'w' ? 'b' : 'w', pr = profilOku();
+  const elo = eloHesapla(O.h, O.sonuc, O.konum, O.fenler, { w: O.kimlik.wElo, b: O.kimlik.bElo });
+  const a = isabet(O.h, O.sonuc), karne = evreKarnesi(O.h, O.sonuc, O.konum, O.fenler, renk, O.acilis.sayi), c = say(O.h, O.sonuc);
+  const parlak = (c[renk].muhtesem || 0) + (c[renk].harika || 0);
+  const hata = (c[renk].hatali || 0) + (c[renk].yanlis || 0) + (c[renk].vahim || 0) + (c[renk].kacirilan || 0);
+  const grafik = O.fenler.map((f, i) => beyazW(O.konum[i], siraAt(i)));
+  const [aad] = acilisAd();
+  return { avatar: pr.avatar, takmaAd: pr.takmaAd || (renk === 'w' ? O.kimlik.beyaz : O.kimlik.siyah), emoji: pr.emoji, rakipAd: obur === 'w' ? O.kimlik.beyaz : O.kimlik.siyah, sonucYazi: skor(), acilisAdi: O.acilis.isim ? aad : 'Kitap dışı açılış', elo: elo[renk], eloYetersiz: elo.yetersiz, isabet: a ? a[renk] : null, karne, parlak, hata, grafik, kazanan: O.mac.kazanan, renk };
+}
+function eslesmeYenile() {
+  if (!O) return;
+  O.eslesme = eslesmeBul(profilOku(), O.kimlik.beyaz, O.kimlik.siyah);
+  if (O.eslesme) O.ters = O.eslesme.renk === 'b';
+  hepsiniCiz();
 }
 
 /* ---- ayarlar ---- */
 function ayarCiz() {
-  const oto = motorSec('oto') === 'tam' ? 'Tam NNUE' : 'Lite', sec = [['oto', 'Otomatik', `Cihazına uygun olanı kendi seçer: ${oto}.`], ['lite', 'Lite', 'Küçük indirme (1,8 MB), telefonda hızlı açılır.'], ['tam', 'Tam NNUE', tamVar ? 'En güçlü değerlendirme, 99 MB indirir.' : 'Uygulama kendi adresinde açılınca seçilebilir.']];
-  $('motorlar').innerHTML = sec.map(([v, a, b]) => `<button type="button" data-tur="${v}" aria-pressed="${ayar.motor === v}"${v === 'tam' && !tamVar ? ' disabled' : ''}><i></i><span><b>${a}</b><small>${b}</small></span></button>`).join('');
+  $('motorlar').innerHTML = `<div class="bulut-bilgi"><b>Bulut motoru (Zero-WASM)</b><small>Cihazına motor indirilmez. Üç katman: ≤7 taşta Syzygy tablebase, Lichess hazır derin bulut, ardından chess-api.com ve stockfish.online topluluk motorları (round-robin). Konumlar önbelleğe alınır; hız sınırına takılmamak için eşzamanlı istek 2'dir.</small></div>`;
   const d = ayar.derinlik, k = $('derinlik'); k.value = d; k.style.setProperty('--f', (d - DERIN.en) / (DERIN.cok - DERIN.en) * 100 + '%'); $('derinyazi').textContent = d;
-  $('derinnot').textContent = d < 13 ? 'Çabuk biter, ince taktikleri kaçırabilir.' : d < 19 ? 'Çoğu maç için iyi denge.' : 'Daha dikkatli bakar, analiz belirgin biçimde uzar.';
-  $('yeniden').hidden = !(O && nereden !== 'maclar' && (motorSec(ayar.motor) !== O.tur || d !== O.derinlik));
+  $('derinnot').textContent = d < 13 ? 'Daha hızlı; topluluk motorları sığ arar, ince taktikler kaçabilir.' : d < 19 ? 'Çoğu maç için iyi denge.' : 'Daha derin arama; topluluk API\'lerinde belirgin uzayabilir.';
+  $('yeniden').hidden = !(O && nereden !== 'maclar' && d !== O.derinlik);
+  const pr = profilOku();
+  $('profil-ozet').innerHTML = `<img src="${pr.avatar || varsayilanAvatar}" alt=""><div><b>${esc(pr.takmaAd || 'Takma ad yok')} ${esc(pr.emoji || '')}</b><span>${pr.lichess ? 'Lichess: ' + esc(pr.lichess) : 'Lichess adı yok'}${pr.chesscom ? ' · Chess.com: ' + esc(pr.chesscom) : ''}</span></div>`;
 }
-$('motorlar').onclick = e => { const t = e.target.closest('[data-tur]'); if (!t || t.disabled) return; ayar.motor = t.dataset.tur; ayarYaz(); ayarCiz(); $('motorlar').querySelector(`[data-tur=${ayar.motor}]`).focus({ preventScroll: true }); };
 $('derinlik').oninput = () => { ayar.derinlik = +$('derinlik').value; ayarYaz(); ayarCiz(); };
 
+/* ---- devam önizlemesi (Neden hata?) ---- */
+const oyuncuRengi = () => O.eslesme?.renk ?? (O.ters ? 'b' : 'w');
+let onizleme = null; // { izleyici, tur }
+function onizlemeDurdur(ciz = true) {
+  if (!onizleme) return;
+  onizleme.izleyici?.durdur(); onizleme = null;
+  $('onizleme-band').hidden = true;
+  if (ciz && O) analizCiz();
+}
+async function devamBaslat(tur) {
+  if (!O) return;
+  const i = O.no; if (i < 1) return;
+  const s = O.sonuc[i - 1];
+  onizlemeDurdur(false);
+  let basFen, uciler, etiket;
+  if (tur === 'ceza') {
+    if (!DEVAM_SINIF.includes(s?.sinif)) return;
+    basFen = O.fenler[i]; uciler = O.konum[i]?.satirlar?.[0]?.uci || []; etiket = 'Önizleme: Hatanın Cezası';
+    if (uciler.length < 3) { const r = await tekAnaliz(basFen, O.derinlik); if (!O || O.no !== i) return; if (r?.satirlar?.[0]?.uci?.length) uciler = r.satirlar[0].uci; }
+  } else {
+    basFen = O.fenler[i - 1]; uciler = O.konum[i - 1]?.satirlar?.[0]?.uci || []; etiket = 'Önizleme: Doğru Hamle';
+  }
+  let adimlar = cezaVaryasyonu(basFen, uciler, 4);
+  if (!adimlar.length) { const c = new Chess(basFen), y = c.moves({ verbose: true }); if (y.length) adimlar = [{ fen: y[0].after, from: y[0].from, to: y[0].to, san: y[0].san }]; }
+  if (!adimlar.length || !O) return;
+  $('onizleme-band').hidden = false; $('onizleme-etiket').textContent = etiket; $('onizleme-hamle').textContent = '';
+  onizleme = { tur, izleyici: null };
+  onizleme.izleyici = izleyiciBaslat({
+    adimlar, araMs: 800,
+    adimCiz(adim) { if (!onizleme || !O) return; tahta.ciz({ fen: adim.fen, tema: ayar.tema, ters: O.ters, son: [adim.from, adim.to], sinif: 'sirada', hareket: [adim.from, adim.to], etiket: `${etiket} ${san(adim.san)}` }); $('onizleme-hamle').textContent = san(adim.san); },
+  });
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-devam]'); if (b && O) devamBaslat(b.dataset.devam); });
+$('onizleme-don').onclick = () => onizlemeDurdur();
+
 /* ---- hamle gezinme ---- */
-const hamleGit = n => { O.no = Math.max(0, Math.min(O.h.length, n)); analizCiz(); };
+const hamleGit = n => { onizlemeDurdur(false); O.no = Math.max(0, Math.min(O.h.length, n)); analizCiz(); };
 const ISLER = {
-  ilk: () => hamleGit(0), geri: () => hamleGit(O.no - 1), ileri: () => hamleGit(O.no + 1), son: () => hamleGit(O.h.length), cevir: () => { O.ters = !O.ters; analizCiz(); },
-  yeniden: () => { const { mac, no, ters } = O; if (!oyunAc(mac, true)) return; O.no = no; O.ters = ters; git('analiz'); },
+  ilk: () => hamleGit(0), geri: () => hamleGit(O.no - 1), ileri: () => hamleGit(O.no + 1), son: () => hamleGit(O.h.length), cevir: () => { onizlemeDurdur(false); O.ters = !O.ters; analizCiz(); },
+  yeniden: () => { onizlemeDurdur(false); const { mac, no, ters } = O; if (!oyunAc(mac, true)) return; O.no = no; O.ters = ters; git('analiz'); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-is]'); if (b && O) ISLER[b.dataset.is](); });
 for (const id of ['hamleler', 'serit']) $(id).onclick = e => { const b = e.target.closest('[data-n]'); if (b) hamleGit(+b.dataset.n); };
 $('gkaydir').oninput = () => hamleGit(+$('gkaydir').value);
-$('grafik2').onclick = e => { const r = $('grafik2').getBoundingClientRect(); O.no = Math.max(0, Math.min(O.h.length, Math.round((e.clientX - r.left - 5) / (r.width - 10) * O.h.length))); git('analiz'); };
+$('grafik2').onclick = e => { onizlemeDurdur(false); const r = $('grafik2').getBoundingClientRect(); O.no = Math.max(0, Math.min(O.h.length, Math.round((e.clientX - r.left - 5) / (r.width - 10) * O.h.length))); git('analiz'); };
 addEventListener('keydown', e => { if ($('analiz').hidden || e.altKey || e.ctrlKey || e.metaKey || e.target.type === 'range') return; const t = { ArrowLeft: 'geri', ArrowRight: 'ileri', Home: 'ilk', End: 'son' }[e.key]; if (t) { e.preventDefault(); ISLER[t](); } });
 { let x0 = null, y0; const t = $('tahta'); t.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; }); t.addEventListener('pointerup', e => { if (x0 === null) return; const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null; if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) ISLER[dx < 0 ? 'ileri' : 'geri'](); }); }
 let boy; const gozcu = new ResizeObserver(() => { clearTimeout(boy); boy = setTimeout(() => { if (!O) return; if (!$('analiz').hidden) { grafikCiz($('grafik'), O.no); ortala(); tasmaBak(); } if (!$('rapor').hidden) grafikCiz($('grafik2')); }, 60); }); for (const x of ['grafik', 'grafik2', 'kart', 'hamleler']) gozcu.observe($(x));
@@ -244,5 +326,8 @@ addEventListener('pageshow', e => { if (e.persisted) goster(); });
 
 /* ---- başlat ---- */
 document.querySelector('#defs defs').innerHTML = taslarDefs() + rozetDefs(); $('ad').value = ayar.ad; maclar = globalThis.SA_MACLAR || oku('liste', []); sekmeCiz(); listeAc(false); temaKur();
+const profilArayuz = profilKur({ degisti: eslesmeYenile });
+$('ozet-dugme').onclick = () => { if (O?.bitti) ozetModalAc(ozetVeri()); };
+if ($('profil-duzenle')) $('profil-duzenle').onclick = () => profilArayuz?.ac();
 { const a = oku('acik', null); if (a?.mac && ['#analiz', '#rapor', '#ayarlar'].includes(location.hash) && oyunAc(a.mac, true)) { O.no = Math.min(a.no || 0, O.h.length); O.ters = !!a.ters; } }
 goster();
