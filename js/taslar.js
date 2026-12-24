@@ -41,3 +41,12 @@ export function alinanTaslarVeFark(fen) {
   const puan = s => TAS_SIRA.reduce((top, t) => top + s[t] * PUAN[t], 0);
   return { w: alinan(say.b), b: alinan(say.w), fark: puan(say.w) - puan(say.b) };
 }
+// Alınan taşların küçük SVG dizisi (üst üste binik) + yalnız önde olan tarafa +puan.
+export function alinanTaslarCiz(mat, r, tema) {
+  const tasRenk = r === 'w' ? 'b' : 'w'; // alınan taşlar rakibin taşlarıdır
+  let s = '';
+  for (const t of TAS_SIRA) for (let i = 0; i < mat[r][t]; i++) s += `<span class="tas ${tasRenk}">${tasSvg(tema, t, tasRenk)}</span>`;
+  const onde = r === 'w' ? mat.fark > 0 : mat.fark < 0;
+  if (onde) s += `<b class="malzeme-fark">+${Math.abs(mat.fark)}</b>`;
+  return s;
+}

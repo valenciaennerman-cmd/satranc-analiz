@@ -54,7 +54,7 @@ async function tablebase(fen, signal) {
   else if (kat === 'maybe-win') satir = { cp: 200, uci };
   else if (kat === 'maybe-loss') satir = { cp: -200, uci };
   else return null;
-  return { satirlar: [satir] };
+  return { satirlar: [satir], derinlik: null, kaynak: 'Tablebase' };
 }
 
 /* ---- Katman 1B: Lichess hazır derin bulut. 404 normaldir, sıradaki katmana geçilir. ---- */
@@ -72,7 +72,7 @@ async function bulutEval(fen, signal) {
     if (p.mate !== undefined) satirlar.push({ mat: cevir(p.mate, sira), uci });
     else if (p.cp !== undefined) satirlar.push({ cp: cevir(p.cp, sira), uci });
   }
-  return satirlar.length ? { satirlar } : null;
+  return satirlar.length ? { satirlar, derinlik: j.depth ?? null, kaynak: 'Bulut' } : null;
 }
 
 /* ---- Katman 2/3: topluluk Stockfish API'leri ---- */
@@ -88,7 +88,7 @@ async function topluluk(key, fen, derinlik, signal) {
     if (pv[0] !== best) pv.unshift(best);
     const cp = j.centipawns != null && Number.isFinite(parseInt(j.centipawns, 10)) ? parseInt(j.centipawns, 10) : Math.round((j.eval || 0) * 100);
     const satir = j.mate != null ? { mat: cevir(j.mate, sira), uci: pv } : { cp: cevir(cp, sira), uci: pv };
-    return { satirlar: [satir] };
+    return { satirlar: [satir], derinlik: kistirD(derinlik, 8, 18), kaynak: 'ChessAPI' };
   }
   const y = await fetchZamanasimi('https://stockfish.online/api/s/v2.php?fen=' + encodeURIComponent(fen) + '&depth=' + kistirD(derinlik - 1, 8, 18), { headers: { Accept: 'application/json' } }, ZAMAN.topluluk, signal);
   if (!y.ok) throw { status: y.status };
@@ -99,7 +99,7 @@ async function topluluk(key, fen, derinlik, signal) {
   if (best && pv[0] !== best) pv.unshift(best);
   if (!pv.length) return null;
   const satir = j.mate != null ? { mat: cevir(j.mate, sira), uci: pv } : { cp: cevir(Math.round((j.evaluation || 0) * 100), sira), uci: pv };
-  return { satirlar: [satir] };
+  return { satirlar: [satir], derinlik: kistirD(derinlik - 1, 8, 18), kaynak: 'Stockfish' };
 }
 
 /* ---- konum başına katman zinciri + 1 yeniden deneme ---- */
