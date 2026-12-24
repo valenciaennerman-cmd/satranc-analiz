@@ -1,68 +1,139 @@
-// Stockfish 19 (WASM). Her işçi tek iş parçacıklıdır; konumlar işçilere paylaştırılır.
-// Böylece özel sunucu başlığı (COOP/COEP) gerekmeden çok çekirdek kullanılır.
-const AYAR = globalThis.SA_MOTOR || { lite: { js: 'motor/stockfish-19-lite-single.js', wasm: 'motor/stockfish-19-lite-single.wasm', boyut: 1845971 }, tam: { js: 'motor/stockfish-19-single.js', wasm: 'motor/stockfish-19-single.wasm', boyut: 99169054 } };
-export const tamVar = !!AYAR.tam;
-const mobil = () => navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)));
-export const telefon = mobil();
-// Otomatik seçim: telefonda lite; bellek ve çekirdek yetiyorsa bilgisayarda tam NNUE.
-export function motorSec(tercih) {
-  if (!tamVar) return 'lite'; if (tercih === 'lite' || tercih === 'tam') return tercih;
-  return !telefon && (navigator.hardwareConcurrency || 2) >= 4 && (navigator.deviceMemory || 8) >= 8 && !navigator.connection?.saveData ? 'tam' : 'lite';
-}
-const isciSayisi = tur => { const c = navigator.hardwareConcurrency || 2, b = navigator.deviceMemory || 4; return tur === 'tam' ? (b >= 8 ? Math.max(1, Math.min(3, c >> 1)) : 1) : Math.max(1, Math.min(telefon ? 3 : 6, c - 1)); };
+// Bulut analiz motoru (Zero-WASM): tarayıcıda işçi/WASM yok. Üç katman:
+//   1A) <=7 taşta Syzygy tablebase, 1B) Lichess hazır derin bulut (cloud-eval),
+//   2/3) topluluk Stockfish API'leri (chess-api.com / stockfish.online) tek/çift round-robin.
+// Tüm sağlayıcılar beyaz perspektifinden döner; siniflar.js/app.js sıradaki tarafın perspektifini bekler -> işaret çevrilir.
+// Her sağlayıcı için bağımsız zaman aşımı + devre kesici; tümü düşerse 600 ms bekleyip 1 kez yeniden deneme.
 
-const indirilen = {}; // tür -> Promise<{js, wasm}>
-function indir(tur, ilerle) { return indirilen[tur] ??= indirGercek(tur, ilerle).catch(e => { delete indirilen[tur]; throw e; }); }
-async function indirGercek(tur, ilerle) {
-  const k = AYAR[tur], js = new URL(k.js, document.baseURI).href, wurl = new URL(k.wasm, document.baseURI).href; if (k.wasm.startsWith('blob:')) return { js: k.js, wasm: k.wasm };
-  let depo = null, y = null; try { depo = await caches.open('sa-motor-19.0.2'); y = await depo.match(wurl); } catch { /* özel pencere: önbelleksiz devam */ }
-  if (!y) {
-    const c = await fetch(wurl); if (!c.ok || !c.body) throw new Error('Motor dosyası indirilemedi (' + c.status + ').');
-    const o = c.body.getReader(), p = []; let n = 0; for (;;) { const { done, value } = await o.read(); if (done) break; p.push(value); n += value.length; ilerle?.(Math.min(1, n / k.boyut)); }
-    if (n < k.boyut * .9) throw new Error('Motor dosyası eksik indi.');
-    const b = new Blob(p, { type: 'application/wasm' }); try { await depo?.put(wurl, new Response(b, { headers: { 'content-type': 'application/wasm' } })); } catch { /* yer yok */ }
-    return { js, wasm: URL.createObjectURL(b) };
-  }
-  return { js, wasm: URL.createObjectURL(new Blob([await y.arrayBuffer()], { type: 'application/wasm' })) };
-}
+export function motorSec() { return 'bulut'; }
 
-class Isci {
-  constructor(d) {
-    this.w = new Worker(d.js + '#' + encodeURIComponent(d.wasm)); this.bekle = null; this.sonHata = null;
-    this.w.onmessage = e => { if (typeof e.data === 'string') this.bekle?.satir(e.data); };
-    this.w.onerror = e => { e.preventDefault?.(); this.sonHata = new Error('Motor çalışamadı: ' + (e.message || 'bilinmeyen hata')); this.bekle?.hata(this.sonHata); };
-  }
-  yaz(s) { this.w.postMessage(s); }
-  gonder(komutlar, bitis, satir, sure) {
-    return new Promise((ok, hata) => { if (this.sonHata) return hata(this.sonHata); const z = sure && setTimeout(() => this.bekle.hata(new Error('Motor yanıt vermedi.')), sure); const bit = f => x => { clearTimeout(z); this.bekle = null; f(x); };
-      this.bekle = { satir: s => { satir?.(s); if (s.startsWith(bitis)) bit(ok)(s); }, hata: bit(hata) }; komutlar.forEach(k => this.yaz(k)); });
-  }
-  async hazirla(tur) { await this.gonder(['uci'], 'uciok', null, 30000); await this.gonder(['setoption name Hash value ' + (tur === 'tam' ? 64 : 16), 'setoption name MultiPV value 2', 'isready'], 'readyok', null, 30000); }
-  // Her konum temiz bellekle aranır: sonuç işçi sayısına ve sıraya bağlı olmaz, aynı maç hep aynı isabeti verir.
-  async analiz(konum, derinlik) {
-    const s = {}; await this.gonder(['ucinewgame', 'position ' + konum,  'go depth ' + derinlik], 'bestmove', l => {
-      const m = l.match(/ depth (\d+) .*?multipv (\d+) score (cp|mate) (-?\d+)(?! (?:lower|upper)bound).*? pv (.+)/); if (m) s[m[2]] = { [m[3] === 'cp' ? 'cp' : 'mat']: +m[4], uci: m[5].trim().split(' ').slice(0, m[2] === '1' ? 14 : 3), d: +m[1] };
-    });
-    return { satirlar: [s[1], s[2]].filter(Boolean) };
-  }
-  kapat() { this.w.terminate(); this.bekle?.hata(new Error('iptal')); }
+const ZAMAN = { lichess: 1600, topluluk: 3800 };
+const onbellek = new Map(); // fen -> { satirlar }
+const devre = {};           // sağlayıcı -> soğuma bitişi (ms)
+let sayac = 0;              // round-robin tek/çift
+const aktif = new Set();    // süren AbortController'lar
+
+const bekle = ms => new Promise(ok => setTimeout(ok, ms));
+const kistirD = (x, a, b) => Math.min(b, Math.max(a, Math.round(Number.isFinite(x) ? x : a)));
+const cevir = (v, sira) => sira === 'w' ? v : -v; // beyaz perspektifi -> sıradaki taraf
+
+async function fetchZamanasimi(url, opts, ms) {
+  const d = new AbortController(); aktif.add(d);
+  const z = setTimeout(() => d.abort(), ms);
+  try { return await fetch(url, { ...opts, signal: d.signal, credentials: 'omit' }); }
+  catch (e) { throw { ag: true, tur: e?.name === 'AbortError' ? 'zamanasimi' : 'ag' }; }
+  finally { clearTimeout(z); aktif.delete(d); }
+}
+export function motoruKapat() { for (const d of aktif) d.abort(); aktif.clear(); }
+
+const devrede = key => Date.now() < (devre[key] || 0);
+function devreUygula(key, e) {
+  if (e?.status === 429) devre[key] = Date.now() + 60_000;
+  else if (e?.ag || e?.status >= 500) devre[key] = Date.now() + 20_000;
+}
+async function deneSaglayici(key, fn) {
+  if (devrede(key)) return null;
+  try { return await fn(); } catch (e) { devreUygula(key, e); return null; }
 }
 
-let havuz = null; // { tur, isciler }
-async function havuzAl(tur, ilerle) {
-  if (havuz?.tur === tur) return havuz; motoruKapat(); const d = await indir(tur, ilerle), n = isciSayisi(tur), h = havuz = { tur, d, isciler: [] };
-  const ilk = new Isci(d); await ilk.hazirla(tur); h.isciler.push(ilk); // ilki tutmazsa diğerlerini hiç açma
-  const di = await Promise.allSettled(Array.from({ length: n - 1 }, async () => { const i = new Isci(d); try { await i.hazirla(tur); } catch (e) { i.kapat(); throw e; } return i; })); di.forEach(x => x.status === 'fulfilled' && h.isciler.push(x.value)); return h;
+/* ---- Katman 1A: Syzygy tablebase (kategori zaten sıradaki tarafın gözünden) ---- */
+async function tablebase(fen) {
+  const y = await fetchZamanasimi('https://tablebase.lichess.ovh/standard?fen=' + encodeURIComponent(fen), { headers: { Accept: 'application/json' } }, ZAMAN.lichess);
+  if (y.status === 404) return null;
+  if (!y.ok) throw { status: y.status };
+  const j = await y.json();
+  if (!j.moves?.length) return null;
+  const uci = [j.moves[0].uci], dtm = j.dtm, kat = j.category;
+  let satir;
+  if (kat === 'win') satir = dtm != null ? { mat: Math.max(1, Math.ceil(dtm / 2)), uci } : { cp: 1000, uci };
+  else if (kat === 'loss') satir = dtm != null ? { mat: -Math.max(1, Math.ceil(Math.abs(dtm) / 2)), uci } : { cp: -1000, uci };
+  else if (kat === 'draw') satir = { cp: 0, uci };
+  else if (kat === 'cursed-win') satir = { cp: 100, uci };
+  else if (kat === 'blessed-loss') satir = { cp: -100, uci };
+  else if (kat === 'maybe-win') satir = { cp: 200, uci };
+  else if (kat === 'maybe-loss') satir = { cp: -200, uci };
+  else return null;
+  return { satirlar: [satir] };
 }
-export function motoruKapat() { havuz?.isciler.forEach(i => i.kapat()); havuz = null; }
 
-// isler: [{ no, konum: 'fen …' | 'startpos moves …', derinlik }]. Dönen nesnenin durdur() işlevi vardır.
-export function topluAnaliz(tur, isler, { sonuc, ilerle, bitti, hata }) {
-  let dur = false; const kuyruk = [...isler]; const kos = async t => {
-    const h = await havuzAl(t, p => !dur && ilerle?.(p)); if (dur) return; ilerle?.(null); let ariza = null;
-    await Promise.all(h.isciler.map(async (isci, k) => { while (!dur && kuyruk.length) { const is = kuyruk.shift(); try { const r = await isci.analiz(is.konum, is.derinlik); if (!dur) sonuc(is.no, r); } catch (e) { if (dur) return; if (is.deneme) { ariza = e; return; } kuyruk.unshift({ ...is, deneme: 1 }); isci.kapat(); isci = h.isciler[k] = new Isci(h.d); try { await isci.hazirla(t); } catch (x) { ariza = x; return; } } } }));
-    if (!dur && ariza && kuyruk.length) throw ariza;
+/* ---- Katman 1B: Lichess hazır derin bulut. 404 normaldir, sıradaki katmana geçilir. ---- */
+// multiPv=3: sınıflandırmanın ikinci satıra (harika/muhteşem) gereksinimi var.
+async function bulutEval(fen) {
+  const y = await fetchZamanasimi('https://lichess.org/api/cloud-eval?fen=' + encodeURIComponent(fen) + '&multiPv=3', { headers: { Accept: 'application/json' } }, ZAMAN.lichess);
+  if (y.status === 404) return null;
+  if (!y.ok) throw { status: y.status };
+  const j = await y.json();
+  if (!j.pvs?.length) return null;
+  const sira = fen.split(' ')[1], satirlar = [];
+  for (const p of j.pvs.slice(0, 3)) {
+    const uci = (p.moves || '').trim().split(/\s+/).filter(Boolean);
+    if (!uci.length) continue;
+    if (p.mate !== undefined) satirlar.push({ mat: cevir(p.mate, sira), uci });
+    else if (p.cp !== undefined) satirlar.push({ cp: cevir(p.cp, sira), uci });
+  }
+  return satirlar.length ? { satirlar } : null;
+}
+
+/* ---- Katman 2/3: topluluk Stockfish API'leri ---- */
+async function topluluk(key, fen, derinlik) {
+  const sira = fen.split(' ')[1];
+  if (key === 'chessapi') {
+    const y = await fetchZamanasimi('https://chess-api.com/v1', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ fen, depth: kistirD(derinlik, 8, 18), maxThinkingTime: 80, variants: 1 }) }, ZAMAN.topluluk);
+    if (!y.ok) throw { status: y.status };
+    const j = await y.json();
+    const best = j.move || j.lan;
+    if (j.type === 'info' || !best) return null;
+    const pv = (Array.isArray(j.continuationArr) ? j.continuationArr : []).filter(Boolean);
+    if (pv[0] !== best) pv.unshift(best);
+    const cp = j.centipawns != null && Number.isFinite(parseInt(j.centipawns, 10)) ? parseInt(j.centipawns, 10) : Math.round((j.eval || 0) * 100);
+    const satir = j.mate != null ? { mat: cevir(j.mate, sira), uci: pv } : { cp: cevir(cp, sira), uci: pv };
+    return { satirlar: [satir] };
+  }
+  const y = await fetchZamanasimi('https://stockfish.online/api/s/v2.php?fen=' + encodeURIComponent(fen) + '&depth=' + kistirD(derinlik - 1, 8, 18), { headers: { Accept: 'application/json' } }, ZAMAN.topluluk);
+  if (!y.ok) throw { status: y.status };
+  const j = await y.json();
+  if (!j.success) return null;
+  const pv = (j.continuation || '').trim().split(/\s+/).filter(Boolean);
+  const best = (j.bestmove || '').trim().split(/\s+/)[1];
+  if (best && pv[0] !== best) pv.unshift(best);
+  if (!pv.length) return null;
+  const satir = j.mate != null ? { mat: cevir(j.mate, sira), uci: pv } : { cp: cevir(Math.round((j.evaluation || 0) * 100), sira), uci: pv };
+  return { satirlar: [satir] };
+}
+
+/* ---- konum başına katman zinciri + 1 yeniden deneme ---- */
+async function konumAnaliz(fen, derinlik) {
+  if (onbellek.has(fen)) return onbellek.get(fen);
+  const tas = fen.split(' ')[0].replace(/[^a-zA-Z]/g, '').length;
+  const tur = async () => {
+    if (tas <= 7) { const r = await deneSaglayici('tablebase', () => tablebase(fen)); if (r) return r; }
+    const b = await deneSaglayici('bulut', () => bulutEval(fen)); if (b) return b;
+    const ilk = sayac++ % 2 === 0 ? 'chessapi' : 'stockfish', obur = ilk === 'chessapi' ? 'stockfish' : 'chessapi';
+    for (const key of [ilk, obur]) { const r = await deneSaglayici(key, () => topluluk(key, fen, derinlik)); if (r) return r; }
+    return null;
   };
-  kos(tur).catch(async e => { if (dur) return; if (tur === 'tam') { motoruKapat(); await kos('lite'); return 'lite'; } throw e; }).then(t => { if (!dur) bitti(t || tur); }).catch(e => { if (!dur) { motoruKapat(); hata(e); } });
-  return { durdur() { dur = true; if (kuyruk.length || havuz) motoruKapat(); } };
+  let r = await tur();
+  if (!r) { await bekle(600); r = await tur(); }
+  if (r) onbellek.set(fen, r);
+  return r;
+}
+
+// Tek konum (devam oynatıcısı kısa pv'yi tamamlamak için çağırır).
+export async function tekAnaliz(fen, derinlik = 16) { return konumAnaliz(fen, derinlik); }
+
+// isler: [{ no, fen, derinlik }]. Eşzamanlı istek 2 ile sınırlı; durdur() işlevi vardır.
+export function topluAnaliz(isler, { sonuc, ilerle, bitti, hata }) {
+  let dur = false; const kuyruk = [...isler], toplam = isler.length; let tamamlanan = 0;
+  const kos = async () => {
+    while (!dur && kuyruk.length) {
+      const is = kuyruk.shift();
+      let r = null; try { r = await konumAnaliz(is.fen, is.derinlik); } catch { /* sağlayıcı hataları yukarıda yutuldu */ }
+      if (dur) return;
+      if (r) sonuc(is.no, r);
+      tamamlanan++; ilerle?.(toplam ? tamamlanan / toplam : 1);
+    }
+  };
+  Promise.all(Array.from({ length: Math.min(2, Math.max(1, toplam)) }, kos))
+    .then(() => { if (!dur) bitti('bulut'); })
+    .catch(e => { if (!dur) hata(e); });
+  return { durdur() { dur = true; } };
 }

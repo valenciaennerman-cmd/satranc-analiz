@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Satranç Analiz</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Chess.com ve Lichess maçlarını tarayıcında Stockfish 19 ile Türkçe analiz et.">
+<meta name="description" content="Chess.com ve Lichess maçlarını bulut Stockfish motorlarıyla tarayıcında Türkçe analiz et; ELO tahmini, evre karnesi ve PNG özet kartı.">
 <meta name="theme-color" content="#214A37">
 <link rel="icon" href="simge.svg" type="image/svg+xml">
 <link rel="stylesheet" href="stil.css">
@@ -15,7 +15,7 @@
 
 <main id="maclar" class="ekran" data-hal="ilk">
   <div class="giris">
-    <div class="marka"><h1>Satranç Analiz</h1><button type="button" class="ib" data-git="ayarlar" aria-label="Ayarlar" data-ikon="ayar"></button></div>
+    <div class="marka"><h1>Satranç Analiz</h1><button type="button" class="ib" id="profil-dugme" aria-label="Oyuncu profili"></button><button type="button" class="ib" data-git="ayarlar" aria-label="Ayarlar" data-ikon="ayar"></button></div>
     <div id="ara" role="search">
       <div class="sekme" role="group" aria-label="Oyun sitesi"><button type="button" data-kaynak="chesscom">Chess.com</button><button type="button" data-kaynak="lichess">Lichess</button></div>
       <label for="ad">Kullanıcı adı</label>
@@ -36,6 +36,7 @@
     <i class="cubuk" role="progressbar" aria-label="Analiz ilerlemesi" aria-valuemin="0" aria-valuemax="100"><b></b></i>
     <div class="oyuncu" id="oyuncu-ust"></div>
     <div class="tahtasatir"><div id="deger" role="img"><b></b><span></span></div><div id="tahta"></div></div>
+    <div id="onizleme-band" hidden><span id="onizleme-etiket"></span><b id="onizleme-hamle"></b><button type="button" id="onizleme-don" class="cizgili">Ana Maça Dön</button></div>
     <div class="oyuncu" id="oyuncu-alt"></div>
   </section>
   <section class="yan">
@@ -57,7 +58,7 @@
     <div id="acilisadi"></div>
     <div class="grafik" id="grafik2"><div></div></div>
   </section>
-  <section class="rsag"><div id="tablo"></div><div class="altdugme"><button type="button" class="ana" data-git="analiz">Hamle hamle incele<span data-ikon="sonraki"></span></button></div></section>
+  <section class="rsag"><div id="elo-rozet"></div><div id="karne"></div><div id="tablo"></div><div class="altdugme"><button type="button" class="cizgili" id="ozet-dugme" disabled>Maç Özeti Kartı (PNG)</button><button type="button" class="ana" data-git="analiz">Hamle hamle incele<span data-ikon="sonraki"></span></button></div></section>
 </main>
 
 <main id="ayarlar" class="ekran" hidden>
@@ -66,9 +67,12 @@
     <section><h2>Tema</h2><div id="temalar" role="group" aria-label="Tema"></div></section>
     <section><h2>Motor</h2><div id="motorlar" role="group" aria-label="Motor"></div></section>
     <section><div class="derinbas"><h2><label for="derinlik">Derinlik</label></h2><output id="derinyazi" for="derinlik"></output></div><input id="derinlik" class="kay" type="range" min="8" max="24" step="1"><div class="uclar"><span>8, hızlı</span><span>24, derin</span></div><p id="derinnot"></p><button type="button" id="yeniden" class="ana" data-is="yeniden" hidden>Açık maçı bu ayarla yeniden analiz et</button></section>
-    <section class="hak"><h2>Hakkında</h2><p>Analiz cihazında yapılır; maçların hiçbir sunucuya gönderilmez. Motor: <a href="https://github.com/nmrugg/stockfish.js">Stockfish 19 (stockfish.js)</a>, GPL-3.0. Kurallar: chess.js, BSD-2. Açılış adları: lichess-org/chess-openings, CC0. Chess.com ve Lichess ile bağlantılı değildir.</p></section>
+    <section><h2>Oyuncu Profili</h2><div id="profil-ozet" class="profil-ozet"></div><button type="button" id="profil-duzenle" class="cizgili">Profili düzenle</button></section>
+    <section class="hak"><h2>Hakkında</h2><p>Analiz bulut motorlarıyla yapılır: konumlar (FEN) Lichess tablebase/cloud-eval ve chess-api.com ile stockfish.online topluluk Stockfish API'lerine gönderilir; cihazına motor indirilmez. Kurallar: chess.js, BSD-2. Açılış adları: lichess-org/chess-openings, CC0. Chess.com ve Lichess ile bağlantılı değildir.</p></section>
   </div>
 </main>
+<div id="profil-modal" class="modal" hidden></div>
+<div id="ozet-modal" class="modal" hidden></div>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
