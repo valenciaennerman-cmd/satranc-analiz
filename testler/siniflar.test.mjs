@@ -1,0 +1,35 @@
+// node --test testler/
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { Chess } from '../uygulama/js/satranc.js'; import { siniflaBir, feda, olasilik, isabet, sinifla } from '../uygulama/js/siniflar.js'; import { acikla } from '../uygulama/js/aciklama.js'; import { acilisBul } from '../uygulama/js/acilis.js'; import { yuzdeE, yuzdeDen, kareDeki, san } from '../uygulama/js/turkce.js'; import { hamleleriAc, adCoz } from '../uygulama/js/kaynaklar.js';
+const cpOl = w => Math.round(Math.log(w / (1 - w)) / 0.00368208); // olasılık -> puan
+const hamle = (fen, s) => new Chess(fen).move(s), uci = m => m.from + m.to + (m.promotion || '');
+// w: hamleden önce en iyi, w2: ikinci seçenek, sonra: hamleden sonra (hepsi hamleyi yapanın gözünden)
+function dene({ fen, oynanan, enIyi, ikinci, w, w2, sonra, onceki, kitap = 0, oncekiHamle }) {
+  const h = hamle(fen, oynanan), E = hamle(fen, enIyi || oynanan), I = ikinci && hamle(fen, ikinci), H = oncekiHamle ? [oncekiHamle, h] : [h], i = H.length - 1, K = Array(H.length + 1).fill(null);
+  K[i] = { satirlar: [{ cp: cpOl(w), uci: [uci(E)] }, I && { cp: cpOl(w2), uci: [uci(I)] }].filter(Boolean) }; K[i + 1] = { satirlar: [{ cp: cpOl(1 - sonra), uci: [] }] }; return siniflaBir(i, H, K, kitap, onceki);
+}
+const BAS = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+const d = o => dene({ fen: BAS, oynanan: 'a3', enIyi: 'Bb5', ikinci: 'Bc4', w: .5, w2: .49, ...o }).sinif;
+test('eşikler kayba göre', () => { for (const [k, s] of [[.01, 'mukemmel'], [.03, 'iyi'], [.07, 'hatali'], [.15, 'yanlis'], [.25, 'vahim']]) assert.equal(d({ sonra: .5 - k }), s, s); assert.equal(d({ oynanan: 'Bb5', sonra: .5 }), 'eniyi'); });
+test('en iyi hamle, sonraki ölçüm oynasa da kayıp 0', () => assert.equal(dene({ fen: BAS, oynanan: 'Bb5', ikinci: 'Bc4', w: .5, w2: .49, sonra: .44 }).kayip, 0));
+test('kitap önceliklidir', () => assert.equal(d({ sonra: .2, kitap: 5 }), 'kitap'));
+const hata = { sinif: 'vahim', kayip: .3, once: .5 }; // rakip %50'den %20'ye düştü: bize %80
+test('✕ rakibin hatası cezalandırılmadı, üstünlük geri verildi', () => assert.equal(d({ w: .8, w2: .55, sonra: .52, onceki: hata }), 'kacirilan'));
+test('✕ mat kaçtı ama hâlâ iyi konum', () => assert.equal(d({ w: .99, w2: .8, sonra: .75, onceki: hata }), 'kacirilan'));
+test('✕ değil: rakip hata yapmadıysa kendi hatasıdır', () => assert.equal(d({ w: .8, w2: .55, sonra: .52, onceki: { sinif: 'eniyi', kayip: 0, once: .2 } }), 'vahim'));
+test('✕ değil: fırsatın ötesinde kendi konumunu bozduysa Vahim', () => assert.equal(d({ w: .8, w2: .55, sonra: .2, onceki: hata }), 'vahim'));
+test('✕ değil: kazanan bir fırsat yoktu', () => assert.equal(d({ w: .6, w2: .5, sonra: .45, onceki: { sinif: 'yanlis', kayip: .12, once: .52 } }), 'yanlis'));
+test('✕ değil: küçük kayıp', () => assert.equal(d({ w: .8, w2: .78, sonra: .74, onceki: hata }), 'hatali'));
+test('! tek iyi hamle', () => { assert.equal(dene({ fen: BAS, oynanan: 'Bb5', ikinci: 'Bc4', w: .52, w2: .38, sonra: .52 }).sinif, 'harika'); assert.equal(dene({ fen: BAS, oynanan: 'Bb5', ikinci: 'Bc4', w: .52, w2: .47, sonra: .52 }).sinif, 'eniyi'); });
+test('! değil: geri alma ve bedava taş', () => { const a = new Chess('rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2'), x = a.move('exd5'); assert.equal(dene({ fen: x.after, oynanan: 'Qxd5', ikinci: 'Nf6', w: .5, w2: .35, sonra: .5, oncekiHamle: x }).sinif, 'eniyi');
+  assert.equal(dene({ fen: '4k3/8/8/3r4/8/8/3Q4/4K3 w - - 0 1', oynanan: 'Qxd5', ikinci: 'Qe2+', w: .9, w2: .7, sonra: .9 }).sinif, 'eniyi'); });
+test('!! gerçek taş fedası', () => { const f = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4'; assert.equal(feda(hamle(f, 'Qxf7#')), null);
+  const l = 'rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5', m = hamle(l, 'Nxe5'); assert.equal(feda(m).tas, 'q'); /* Legal matı: vezir veriliyor */ assert.equal(dene({ fen: l, oynanan: 'Nxe5', ikinci: 'h3', w: .85, w2: .6, sonra: .85 }).sinif, 'muhtesem');
+  assert.notEqual(dene({ fen: l, oynanan: 'Nxe5', ikinci: 'h3', w: .3, w2: .28, sonra: .3 }).sinif, 'muhtesem', 'kötü konumda !! yok'); assert.notEqual(dene({ fen: l, oynanan: 'Nxe5', ikinci: 'h3', w: .99, w2: .97, sonra: .99 }).sinif, 'muhtesem', 'zaten kazanıyorsa !! yok'); });
+test('piyon gambiti, takas ve zaten asılı taş feda değildir', () => { assert.equal(feda(hamle('rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', 'f4')), null); assert.equal(feda(hamle('r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4', 'Bxc6')), null); assert.equal(feda(hamle('4k3/8/8/3p4/4N3/8/7P/4K3 w - - 0 1', 'h3')), null); });
+test('mat ve berabere', () => { const c = new Chess(); for (const s of ['f3', 'e5', 'g4']) c.move(s); const f = c.fen(), h = hamle(f, 'Qh4#'); const r = siniflaBir(0, [h], [{ satirlar: [{ mat: 1, uci: ['d8h4'] }, { cp: 100, uci: ['a7a6'] }] }, { bitti: 'mat' }], 0); assert.equal(r.sinif, 'eniyi'); assert.equal(r.sonra, 1); assert.equal(acikla(0, [h], [{ satirlar: [{ mat: 1, uci: ['d8h4'] }] }, { bitti: 'mat' }], [r]).metin, 'Mat! Oyun burada bitiyor.'); assert.equal(olasilik({ mat: -3 }), 0); });
+test('Türkçe ekler', () => { assert.deepEqual([yuzdeE(50), yuzdeE(10), yuzdeE(6), yuzdeE(100), yuzdeE(0), yuzdeE(41), yuzdeE(20)], ['%50’ye', '%10’a', '%6’ya', '%100’e', '%0’a', '%41’e', '%20’ye']); assert.deepEqual([yuzdeDen(50), yuzdeDen(40), yuzdeDen(33), yuzdeDen(70), yuzdeDen(100), yuzdeDen(88)], ['%50’den', '%40’tan', '%33’ten', '%70’ten', '%100’den', '%88’den']); assert.equal(kareDeki('f6'), 'f6’daki'); assert.equal(kareDeki('e4'), 'e4’teki'); assert.equal(san('Nxe5+'), 'Axe5+'); assert.equal(san('e8=Q#'), 'e8=V#'); });
+test('açılış: hamle sırası değişse de bulunur', () => { const c = new Chess(), f = s => { c.reset(); return acilisBul(s.split(' ').map(x => c.move(x).after)); }; assert.equal(f('c4 e6 d4 d5').isim, f('d4 d5 c4 e6').isim); assert.equal(f('e4 c5 Nf3 d6').isim.startsWith('Sicilya Savunması'), true); assert.ok(f('e4 e5 Ke2 Ke7 Ke1').sayi < 5); });
+test('PGN: saat ve not açıklamaları atlanır', () => assert.equal(hamleleriAc({ pgn: '[Event "x"]\n\n1. e4 {[%clk 0:01:00]} 1... e5 {[%clk 0:00:59.9]} 2. Nf3 *' }).length, 3));
+test('mükemmel oyun %100, kötü oyun düşük isabet', () => { const c = new Chess(), H = ['e4', 'e5', 'Nf3', 'Nc6'].map(s => c.move(s)); const s = H.map(() => ({ kayip: 0, sonra: .5 })); assert.ok(isabet(H, s).w > 99.9); s[2] = { kayip: .4, sonra: .1 }; const y = isabet(H, s); assert.ok(y.w < 60 && y.b > 99.9); assert.equal(isabet(H, [null]), null); assert.equal(sinifla([], [], 0).length, 0); });
+test('kullanıcı adı: Türkçe harf, @ ve profil bağlantısı', () => { for (const [y, ad, k] of [['Hİkaru ', 'hikaru', null], ['hıkaru', 'hikaru', null], ['ISMAIL', 'ismail', null], ['@Ad_1', 'ad_1', null], ['https://www.chess.com/member/Hikaru', 'hikaru', 'chesscom'], ['chess.com/tr/member/hikaru?x=1', 'hikaru', 'chesscom'], ['https://lichess.org/@/german11/all', 'german11', 'lichess']]) assert.deepEqual(adCoz(y), { ad, kaynak: k }, y); });
