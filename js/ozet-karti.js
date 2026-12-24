@@ -19,7 +19,7 @@ function avatarCiz(ctx, img, cx, cy, r) {
   ctx.beginPath(); ctx.arc(cx, cy, r + 2, 0, Math.PI * 2); ctx.strokeStyle = CYAN; ctx.lineWidth = 3; ctx.stroke();
 }
 
-// veri: { avatar, takmaAd, emoji, rakipAd, sonucYazi, acilisAdi, elo, eloYetersiz, isabet, karne, parlak, hata, grafik, kazanan, renk }
+// veri: { avatar, takmaAd, rakipAd, sonucYazi, acilisAdi, elo, eloYetersiz, isabet, karne, parlak, hata, grafik, kazanan, renk }
 export async function ozetKartiCiz(veri) {
   await Promise.all([
     document.fonts.load('700 110px "Barlow Condensed"'), document.fonts.load('700 40px "Barlow Condensed"'),
@@ -37,7 +37,7 @@ export async function ozetKartiCiz(veri) {
   // üst kimlik
   const img = await gorselYukle(veri.avatar || varsayilanAvatar).catch(() => null);
   if (img) avatarCiz(ctx, img, 96, 96, 48);
-  const ad = (veri.takmaAd || 'Oyuncu') + (veri.emoji ? ' ' + veri.emoji : '');
+  const ad = veri.takmaAd || 'Oyuncu';
   metin(ctx, ad, 168, 86, { font: '700 36px Barlow', max: 620 });
   metin(ctx, 'vs ' + (veri.rakipAd || 'Rakip'), 168, 124, { font: '500 22px Jost', fill: SOLUK, max: 620 });
   const sonucRenk = !veri.kazanan ? SOLUK : veri.kazanan === veri.renk ? '#6FD9A0' : '#FF6B6B';

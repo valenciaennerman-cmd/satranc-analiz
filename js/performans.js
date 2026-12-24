@@ -33,15 +33,24 @@ export function malzeme(fen) {
   }
   return { piyonDisi, vezirlerYok: !vw && !vb };
 }
-export const oyunSonuMu = fen => { const { piyonDisi, vezirlerYok } = malzeme(fen); return piyonDisi <= 26 || (vezirlerYok && piyonDisi <= 30); };
+export const oyunSonuMu = fen => { const { piyonDisi, vezirlerYok } = malzeme(fen); return piyonDisi <= 28 || (vezirlerYok && piyonDisi <= 32); };
 export const parcaSay = fen => (String(fen).split(' ')[0].match(/[prnbqPRNBQ]/g) || []).length;
 
 // Üç evrenin ply sınırları: açılış [0, acilisSonu), oyun ortası [acilisSonu, oyunSonuBas), oyun sonu [oyunSonuBas, n).
 export function evreSinirlari(toplamPly, acilisSayisi, fenler) {
   const acilisSonu = Math.min(toplamPly, Math.min(30, Math.max(12, acilisSayisi || 0)));
   let oyunSonuBas = toplamPly;
-  for (let i = acilisSonu; i < toplamPly; i++) if (oyunSonuMu(fenler[i])) { oyunSonuBas = i; break; }
+  // Oyun sonu en az 2 tam hamle (4 ply) oynandıktan sonra başlayabilir.
+  for (let i = Math.max(acilisSonu, 4); i < toplamPly; i++) if (oyunSonuMu(fenler[i])) { oyunSonuBas = i; break; }
   return { acilisSonu, oyunSonuBas };
+}
+
+// Oyun sonuna ulaşılmadan biten maçta boş evre hücresinin bağlamsal açıklaması.
+// matla: son hamle mat (#) ile mi bitti? ply: toplam yarı-hamle sayısı.
+export function bosEvreNeden(evre, ply, matla) {
+  if (evre !== 'sonu') return 'Bu evreye ulaşılmadı.';
+  const hamle = Math.ceil(ply / 2);
+  return matla ? `Maç ${hamle}. hamlede oyun ortasında matla sona erdi.` : `Maç ${hamle}. hamlede oyun sonuna geçilmeden tamamlandı.`;
 }
 
 // Bir hamlenin ağırlığı ve cp kaybı (ortak yardımcı).

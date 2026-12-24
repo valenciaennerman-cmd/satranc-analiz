@@ -21,6 +21,7 @@
       <label for="ad">Kullanıcı adı</label>
       <div class="satir"><input id="ad" type="text" placeholder="Sitedeki adın" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="120" enterkeyhint="search" aria-describedby="aduyari"><button type="button" class="ana" id="getir">Maçları getir</button></div>
       <p id="aduyari" role="alert"></p>
+      <button type="button" class="cizgili pgn-dugme" id="pgn-dugme"><span data-ikon="rapor"></span>PGN Yükle</button>
     </div>
   </div>
   <div class="icerik">
@@ -44,6 +45,8 @@
     <section id="kart" aria-live="polite"></section>
     <div class="gkutu"><div class="gbas genis"><b>Beyazın kazanma olasılığı</b><b id="gyuzde"></b></div><div class="grafik" id="grafik"><div></div><input type="range" id="gkaydir" min="0" value="0" aria-label="Grafikte hamleye git"></div></div>
     <button type="button" class="cizgili genis" data-git="rapor"><span data-ikon="rapor"></span>Maç raporu</button>
+    <div class="yan-arac"><button type="button" id="tehdit-anahtar" class="anahtar" aria-pressed="true">Tehdidi Göster</button><button type="button" id="bulmaca-dugme" class="cizgili">Hatalarımı Çöz</button></div>
+    <div class="paylas-dugmeler"><button type="button" class="cizgili" data-paylas="link">Maç Linkini Kopyala</button><button type="button" class="cizgili" data-paylas="pgn">PGN Kopyala</button></div>
     <div id="hamleler" role="group" aria-label="Hamle listesi"></div>
     <div class="seritsatir"><div id="serit" role="group" aria-label="Hamle şeridi"></div><b id="seritad"></b><button type="button" id="listeac" aria-expanded="false" aria-controls="hamleler"></button></div>
     <nav class="tuslar" aria-label="Hamle gezinme"><button type="button" data-is="cevir"><span data-ikon="cevir"></span>Çevir</button><button type="button" data-is="ilk" aria-label="Başa dön"><span data-ikon="ilk"></span>Başa</button><button type="button" data-is="geri" aria-label="Önceki hamle"><span data-ikon="onceki"></span>Önceki</button><button type="button" data-is="ileri" class="ana" aria-label="Sonraki hamle">Sonraki<span data-ikon="sonraki"></span></button><button type="button" data-is="son" aria-label="Sona git"><span data-ikon="son"></span>Sona</button><button type="button" data-git="rapor" class="dar"><span data-ikon="rapor"></span>Rapor</button></nav>
@@ -58,7 +61,7 @@
     <div id="acilisadi"></div>
     <div class="grafik" id="grafik2"><div></div></div>
   </section>
-  <section class="rsag"><div id="elo-rozet"></div><div id="karne"></div><div id="tablo"></div><div class="altdugme"><button type="button" class="cizgili" id="ozet-dugme" disabled>Maç Özeti Kartı (PNG)</button><button type="button" class="ana" data-git="analiz">Hamle hamle incele<span data-ikon="sonraki"></span></button></div></section>
+  <section class="rsag"><div id="elo-rozet"></div><div id="karne"></div><div id="tablo"></div><div class="altdugme"><button type="button" class="cizgili" id="bulmaca-rapor" hidden>Hatalarımı Çöz</button><button type="button" class="cizgili" id="ozet-dugme" disabled><span data-ikon="rapor"></span>Maç Özeti Kartı (PNG)</button><div class="paylas-dugmeler"><button type="button" class="cizgili" data-paylas="link">Maç Linkini Kopyala</button><button type="button" class="cizgili" data-paylas="pgn">PGN Kopyala</button></div><button type="button" class="ana" data-git="analiz">Hamle hamle incele<span data-ikon="sonraki"></span></button></div></section>
 </main>
 
 <main id="ayarlar" class="ekran" hidden>
@@ -73,6 +76,8 @@
 </main>
 <div id="profil-modal" class="modal" hidden></div>
 <div id="ozet-modal" class="modal" hidden></div>
+<div id="pgn-modal" class="modal" hidden></div>
+<div id="bildirim" class="bildirim" role="status" hidden></div>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

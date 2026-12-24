@@ -49,3 +49,37 @@ export async function maclariGetir(kaynak, ad, adet = 20) {
 export function hamleleriAc(mac) { // -> chess.js ayrıntılı hamleleri
   const c = new Chess(); if (mac.pgn) c.loadPgn(mac.pgn.replace(/\{[^}]*\}/g, '')); else for (const s of mac.sanlar.split(' ')) if (s) c.move(s); return c.history({ verbose: true });
 }
+
+/* ---- PGN yapıştırma ve paylaşılabilir link ---- */
+const b64Url = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64Coz = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0)));
+export const pgnLink = pgn => b64Url(pgn);
+export const linkPgn = b64 => { try { return b64Coz(b64); } catch { return null; } };
+
+// Yapıştırılan PGN metnini ortak mac biçimine çevirir; geçersizse KaynakHatasi fırlatır.
+export function pgnMacCoz(pgn) {
+  const metin = String(pgn ?? '').trim();
+  if (!metin) throw new KaynakHatasi('mac', 'PGN boş', 'Önce bir PGN metni yapıştır.');
+  const c = new Chess();
+  try { c.loadPgn(metin); } catch { throw new KaynakHatasi('mac', 'PGN okunamadı', 'Metin geçerli bir PGN değil; başlıkları ve hamleleri kontrol et.'); }
+  const h = c.history({ verbose: true });
+  if (!h.length) throw new KaynakHatasi('mac', 'PGN\'de hamle yok', 'Bu PGN\'de oynanmış hamle bulunamadı.');
+  const bas = (ad, varsayilan = '') => { const m = metin.match(new RegExp('\\[' + ad + '\\s+"([^"]*)"', 'i')); return m ? m[1].trim() : varsayilan; };
+  const sonuc = bas('Result');
+  const kazanan = sonuc === '1-0' ? 'w' : sonuc === '0-1' ? 'b' : null;
+  const elo = a => { const v = parseInt(bas(a), 10); return Number.isFinite(v) ? v : undefined; };
+  const tarih = Date.parse(bas('UTCDate', bas('Date')).replace(/\./g, '-')) || Date.now();
+  const tc = timeControlYazi(bas('TimeControl'));
+  return { id: 'p' + Math.abs(h.reduce((t, m) => (t * 31 + m.san.charCodeAt(0)) | 0, 7)), site: 'PGN', url: null, beyaz: { ad: bas('White', 'Beyaz'), puan: elo('WhiteElo') }, siyah: { ad: bas('Black', 'Siyah'), puan: elo('BlackElo') }, ben: null, kazanan, tempo: tc, tarih, pgn: metin };
+}
+const timeControlYazi = t => { const m = String(t ?? '').match(/^(\d+)(?:\+(\d+))?$/); if (!m) return ''; const d = +m[1] / 60; return `${Number.isInteger(d) ? d : d.toLocaleString('tr-TR')}+${+(m[2] || 0)}`; };
+
+// Tek bir Lichess maçını PGN olarak çekip ortak biçime çevirir (saat yorumları dahil).
+export async function lichessMacGetir(id) {
+  const temiz = String(id ?? '').trim().replace(/[^a-zA-Z0-9]/g, '').slice(0, 12);
+  if (!/^[a-zA-Z0-9]{8}$/.test(temiz)) throw new KaynakHatasi('mac', 'Geçersiz Lichess maç kodu', 'Linkteki maç kodu tanınmadı.');
+  const y = await getir(`https://lichess.org/game/export/${temiz}?moves=true&clocks=true&evals=false&opening=false&literate=false`, 'Lichess', 'application/x-chess-pgn');
+  const pgn = await y.text();
+  const mac = pgnMacCoz(pgn);
+  return { ...mac, id: 'l' + temiz, site: 'Lichess', url: 'https://lichess.org/' + temiz };
+}
