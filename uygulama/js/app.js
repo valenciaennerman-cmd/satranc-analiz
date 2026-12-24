@@ -1,4 +1,4 @@
-import { tasSvg, tasCiz, taslarDefs } from './taslar.js';
+import { tasSvg, tasCiz, taslarDefs, alinanTaslarVeFark, TAS_SIRA } from './taslar.js';
 import { SINIF, rozet, rozetIc, rozetDefs, ikon } from './ikonlar.js';
 import { Tahta, okYolu } from './tahta.js';
 import { san, tarih, sayi, cumle } from './turkce.js';
@@ -182,15 +182,31 @@ const puanYaz = (k, sira) => { if (k.bitti) return k.bitti === 'mat' ? (sira ===
 const beyazW = (k, sira) => { if (!k) return null; if (k.bitti) return k.bitti === 'mat' ? (sira === 'w' ? 0 : 1) : .5; const w = olasilik(k.satirlar[0]); return sira === 'w' ? w : 1 - w; };
 const siraAt = i => O.fenler[i].split(' ')[1], hamleNo = i => `${Math.ceil(i / 2)}${i % 2 ? '.' : '...'}`;
 // Oyuncu çubukları: avatar/takma ad + kalan süre (varsa) + isabet.
+// Alınan taşlar (rakip rengin küçük SVG'leri, üst üste binik) + yalnız önde olan tarafa +puan.
+function materyalIc(mat, r) {
+  const tasRenk = r === 'w' ? 'b' : 'w'; // alınan taşlar rakibin taşlarıdır
+  let s = '';
+  for (const t of TAS_SIRA) for (let i = 0; i < mat[r][t]; i++) s += `<span class="tas ${tasRenk}">${tasSvg(ayar.tema, t, tasRenk)}</span>`;
+  const onde = r === 'w' ? mat.fark > 0 : mat.fark < 0;
+  if (onde) s += `<b class="malzeme-fark">+${Math.abs(mat.fark)}</b>`;
+  return s;
+}
+function materyalGuncelle(fen) {
+  if (!O || !fen) return;
+  const mat = alinanTaslarVeFark(fen);
+  document.querySelectorAll('#oyuncu-ust .alinan-taslar, #oyuncu-alt .alinan-taslar').forEach(sp => { sp.innerHTML = materyalIc(mat, sp.dataset.renk); });
+}
 function oyuncuCiz(yuzde, { isabet = true, saat = true } = {}) {
+  const mat = alinanTaslarVeFark(aktifFen() || O.fenler[O.no]);
   const oy = r => {
     const ad = r === 'w' ? O.kimlik.beyaz : O.kimlik.siyah, puan = r === 'w' ? O.kimlik.wElo : O.kimlik.bElo;
     const ben = O.eslesme?.renk === r, pr = ben ? profilOku() : null;
     const sol = ben ? `<img class="oyuncu-avatar" src="${pr.avatar || varsayilanAvatar}" alt=""><b>${esc(pr.takmaAd || ad)}</b><span class="alt-ad">${esc(ad)}${puan ? ' · ' + esc(puan) : ''}</span>` : `${tasSvg(ayar.tema, 'k', r, { kenar: true })}<b>${esc(ad)}</b><span>${puan ? esc(puan) : 'Reyting yok'}</span>`;
+    const alinanKutu = `<span class="alinan-taslar" data-renk="${r}">${materyalIc(mat, r)}</span>`;
     let saatKutu = '';
     if (saat && O.saat) { const k = kalanSure(O.saat, O.h, O.no, r); if (k != null) saatKutu = `<span class="oyuncu-saat${k < 10 ? ' dusuk' : ''}">${saatYaz(k)}</span>`; }
     const isabetKutu = isabet ? `<span class="is">İsabet</span><b>${yuzde ? '%' + sayi(yuzde[r]) : '…'}</b>` : '';
-    return `${sol}${saatKutu}${isabetKutu}`;
+    return `${sol}${alinanKutu}${saatKutu}${isabetKutu}`;
   };
   $('oyuncu-ust').innerHTML = oy(O.ters ? 'w' : 'b'); $('oyuncu-alt').innerHTML = oy(O.ters ? 'b' : 'w');
 }
@@ -357,7 +373,7 @@ async function devamBaslat(tur) {
   onizleme = { tur, izleyici: null };
   onizleme.izleyici = izleyiciBaslat({
     adimlar, araMs: 800,
-    adimCiz(adim) { if (!onizleme || !O) return; tahta.ciz({ fen: adim.fen, tema: ayar.tema, ters: O.ters, son: [adim.from, adim.to], sinif: 'sirada', hareket: [adim.from, adim.to], etiket: `${etiket} ${san(adim.san)}` }); $('onizleme-hamle').textContent = san(adim.san); },
+    adimCiz(adim) { if (!onizleme || !O) return; tahta.ciz({ fen: adim.fen, tema: ayar.tema, ters: O.ters, son: [adim.from, adim.to], sinif: 'sirada', hareket: [adim.from, adim.to], etiket: `${etiket} ${san(adim.san)}` }); $('onizleme-hamle').textContent = san(adim.san); materyalGuncelle(adim.fen); },
   });
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-devam]'); if (b && O) devamBaslat(b.dataset.devam); });
